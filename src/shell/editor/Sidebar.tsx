@@ -49,9 +49,10 @@ export function Sidebar() {
   const [docMenu, setDocMenu] = useState<{ id: Id; type: ComponentType; title: string; x: number; y: number } | null>(null)
   const [moreOpen, setMoreOpen] = useState(() => {
     try {
-      return localStorage.getItem('egd.sidebar.more') !== '0'
+      // Fewer buttons by default (her ask, 0.32): Show more opens the rest.
+      return localStorage.getItem('egd.sidebar.more') === '1'
     } catch {
-      return true
+      return false
     }
   })
   const toggleMore = () => {
