@@ -136,7 +136,7 @@ GitHub Releases page. Update the README feature list and the in-app user guide (
 ### Commits
 
 - Small, focused commits, imperative subject (`Add drop table editor to Enemy List`), reference requirement IDs in the body.
-- End commit messages with the co-author line your harness requires.
+- No `Co-Authored-By` or `Claude-Session` lines in commit messages (Evelynn's rule): commits carry only her name.
 - Do not push or open pull requests unless asked.
 
 ## Mobile app: keep it compatible
