@@ -15,9 +15,11 @@ import { leaves } from '../workspace/layoutTree'
 import { BOARD_TOOLS, setScale } from '../workspace/ToolHelp'
 import './hotwheel.css'
 
-/** WebKitGTK's fast screen handover (DMA-BUF) squashes or blanks the Draw GPU canvas while the wheel's animations,
- *  SVG goo filter or drop shadow repaint over it (opening it, dragging its size and opacity sliders). */
+/** WebKitGTK's fast screen handover (DMA-BUF) squashes or blanks Draw's GPU canvas while the wheel's animations,
+ *  goo filter or shadow repaint over it. shortcut: only over Draw on Linux the wheel is plain; drop once WebKitGTK
+ *  composites the GPU canvas correctly there (retest each WebKitGTK release). */
 const webkitGtk = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)
+const plainOver = (panel: Panel | null) => webkitGtk && panel?.type === 'sketch'
 
 // ---- Where the actions come from ---------------------------------------------------
 
@@ -493,7 +495,7 @@ function Wheel({ open }: { open: Open }) {
   // Outer drops are a size smaller than the inner ones: big in the middle, getting smaller outwards.
   const outer = open.outer.length ? bubbles(open.outer, MID + 6, OUT, hit, 'out', 70, true, bubbleLayout(open.inner.length, HOLE + 6, MID).radius * 0.74) : null
   return (
-    <div className={`hotwheel${glass ? ' bubbles' : ''}${open.closing ? ' closing' : ''}${webkitGtk ? ' still' : ''}`} style={{ left: cx, top: cy, '--s': scale } as React.CSSProperties} role="menu" aria-label="QuickSelect">
+    <div className={`hotwheel${glass ? ' bubbles' : ''}${open.closing ? ' closing' : ''}${plainOver(open.panel) ? ' still' : ''}`} style={{ left: cx, top: cy, '--s': scale } as React.CSSProperties} role="menu" aria-label="QuickSelect">
       <svg width={w} height={w} viewBox={`${-w / 2} ${-w / 2} ${w} ${w}`}>
         {glass ? (
           <>
@@ -533,7 +535,7 @@ function Wheel({ open }: { open: Open }) {
             </defs>
             {/* One goo layer for the middle and every ring, so the drops flow out of (and back into) the middle. */}
             <g transform={`scale(${g})`}>
-              <g className="hotwheel-goo" filter={webkitGtk ? undefined : 'url(#hotwheel-goo)'}>
+              <g className="hotwheel-goo" filter={plainOver(open.panel) ? undefined : 'url(#hotwheel-goo)'}>
                 <circle r={HOLE + 4} className="hotwheel-core" />
                 {inner.drops}
                 {outer?.drops}

@@ -23,7 +23,7 @@
     transform: translate(-50%, -50%) scale(calc(var(--s) * 0.75)) rotate(10deg);
   }
 }
-/* Linux: no animations or filters over the Draw GPU canvas, they squash or blank it there (Hotwheel.tsx webkitGtk). */
+/* Linux, over Draw only: no animations or filters, they squash or blank its GPU canvas there (Hotwheel.tsx plainOver). */
 .hotwheel.still,
 .hotwheel.still .hw-drop {
   animation: none !important;
