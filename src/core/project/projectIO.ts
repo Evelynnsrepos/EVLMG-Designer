@@ -106,6 +106,8 @@ export async function readDocument<T>(root: string, type: ComponentType, id: str
 }
 
 export async function writeDocument<T>(root: string, type: ComponentType, id: string, data: T) {
+  // A save that runs after its document was closed has nothing to write; writing it would empty the file.
+  if (data === undefined) return
   await writeVersioned(await projectPaths.document(root, type, id), data)
 }
 
