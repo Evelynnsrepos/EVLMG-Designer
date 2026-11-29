@@ -310,7 +310,7 @@ beginner guides.
 | **Economy Simulator** | Currency sources and sinks simulated over hours of play: balances, purchases and inflation warnings, plus a meter simulator: bars like hunger, mood, fuel or energy with formulas, levels (below, above, empty, full) that add Status Effects or drain other meters, actions on a clock or when needed, and offline refills per player type. |
 | **Gacha & Loot Simulator** | Banner rates, hard and soft pity and 50/50s simulated over thousands of players, chest and drop table chances, and pick-1-of-N offers for shops and level-ups. |
 | **Balance Dashboard** | Item and enemy numbers that stick out, the enemy difficulty curve and gaps in your data. |
-| **Spreadsheet** | Excel-style sheets: hundreds of Excel functions, formulas across sheets, a fill handle, cell formatting, Damage Calculator results in cells, `=STAT("Iron Sword", "Damage")` and live tables that read your lists (type over a STAT cell to change the entry), CSV import and export, charts, and frozen rows and columns. |
+| **Spreadsheet** | Excel-style sheets: hundreds of Excel functions, formulas across sheets, a fill handle, cell formatting, Damage Calculator results in cells, `=STAT("Iron Sword", "Damage")` and live tables that read your lists (type over a STAT cell to change the entry), CSV and Excel (.xlsx) import and export, charts, and frozen rows and columns. |
 
 #### 📌 Planning and pitching
 
@@ -462,6 +462,9 @@ Each font's licence and authors are in [`public/fonts/game/licenses/`](public/fo
 Material Lab (experimental) gets its node library and its ready materials from [Material Maker](https://github.com/RodZill4/material-maker) by Rodolphe Suescun and
 contributors, under the MIT License. The node files, their licence and the list of nodes we left out are in
 [`src/shared/material/mm-nodes/`](src/shared/material/mm-nodes/), the materials in [`src/shared/material/examples/`](src/shared/material/examples/). Thank you to the Material Maker team!
+
+Spreadsheet and Card Designer open and save Excel files (.xlsx, .xls, .ods) with [SheetJS](https://sheetjs.com) Community Edition by
+SheetJS LLC, under the Apache License 2.0. The package and its licence are in [`vendor/`](vendor/). Thank you!
 
 Texture Paint's Rust core ([`src-tauri/texpaint/`](src-tauri/texpaint/): Fill a part, picking and the ray-cast bounding volume
 hierarchy) is ported from [Material Painter](https://github.com/alla2001/material-painter) by alla2001, under the GNU GPL
