@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useDialogs } from './dialogs'
 import './ui.css'
 
@@ -15,12 +16,14 @@ export function Modal({ children, onClose }: { children: ReactNode; onClose: () 
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   }, [onClose])
-  return (
+  // On <body>, so a blurred parent (the glass sidebar) can't trap and clip the fixed backdrop.
+  return createPortal(
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal" role="dialog" aria-modal="true">
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
