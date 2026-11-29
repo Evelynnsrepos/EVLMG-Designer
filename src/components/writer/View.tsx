@@ -369,7 +369,7 @@ function TimeSlider({ editor }: { editor: Editor }) {
   })
   const { moments, at } = s
   // Leaving the document (or no changes left) always brings the text back to now and editable.
-  useEffect(() => () => void (!editor.isDestroyed && (showMoment(editor, null), editor.setEditable(true))), [editor])
+  useEffect(() => () => void (!editor.isDestroyed && shownMoment(editor.state) !== null && (showMoment(editor, null), editor.setEditable(true))), [editor])
   if (!moments.length) return null
   // Step 0 is before any change, step n is now; step k shows the changes up to moments[k - 1].
   const n = moments.length
