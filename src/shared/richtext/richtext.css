@@ -822,20 +822,51 @@
 }
 /* Tracked changes never restyle the text: a thin line in the margin marks each changed paragraph, and
    removed words wait in a circle left of it (hover or Tab to it to read them). Accept or reject in the Comments panel. */
-.richtext-content :is(p, h1, h2, h3, h4, h5, h6):is(:has(.richtext-insertion), [data-removed]) {
+.richtext-content :is(p, h1, h2, h3, h4, h5, h6):has(> .richtext-changebar) {
   position: relative;
 }
-.richtext-content :is(p, h1, h2, h3, h4, h5, h6):is(:has(.richtext-insertion), [data-removed])::after {
-  content: '';
+.richtext-changebar {
   position: absolute;
-  left: -12px;
+  left: -16px;
   top: 2px;
   bottom: 2px;
+  width: 11px;
+  cursor: default;
+  user-select: none;
+}
+.richtext-changebar::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 0;
+  bottom: 0;
   width: 3px;
   border-radius: 2px;
   background: var(--accent);
   opacity: 0.7;
+}
+/* A quick hint, shown sooner than normal button hints. */
+.richtext-changebar::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 4px);
+  transform: translateX(-50%);
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated, var(--bg));
+  color: var(--text);
+  font: 400 12px/1.4 system-ui, sans-serif;
+  font-style: normal;
+  white-space: nowrap;
   pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.1s 0.15s;
+  z-index: 5;
+}
+.richtext-changebar:hover::after {
+  opacity: 1;
 }
 /* Only in documents from before removed words moved out of the text; they move out when the document opens. */
 .richtext-deletion {

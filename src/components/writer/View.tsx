@@ -249,7 +249,7 @@ export default function View({ documentId }: PanelProps) {
           extraFormats
           markdownSyntax={syntaxOn}
         />
-        {editor && !source && <TimeSlider editor={editor} />}
+        {editor && !source && view.side === 'review' && <TimeSlider editor={editor} />}
       </div>
       {view.side && editor && (
         <aside className="writer-side" aria-label={view.side === 'outline' ? UI.outline : view.side === 'review' ? UI.review : UI.help}>
@@ -383,7 +383,7 @@ function TimeSlider({ editor }: { editor: Editor }) {
   const label = step === n ? TIME.now : step === 0 ? TIME.before : when(moments[step - 1])
   return (
     <div className={step < n ? 'writer-time is-past' : 'writer-time'}>
-      {step < n && <span className="writer-time-note">{TIME.paused}</span>}
+      <span className="writer-time-note" style={step < n ? undefined : { visibility: 'hidden' }}>{TIME.paused}</span>
       <div className="writer-time-bar">
         <History size={15} aria-hidden />
         <input
@@ -398,11 +398,10 @@ function TimeSlider({ editor }: { editor: Editor }) {
           onWheel={(e) => go(Math.max(0, Math.min(n, step + (e.deltaY > 0 ? -1 : 1))))}
         />
         <span className="writer-time-label">{label}</span>
-        {step < n && (
-          <button className="btn" onClick={() => go(n)}>
-            {TIME.back}
-          </button>
-        )}
+        {/* Always takes its room, so the slider never moves under the mouse while dragging. */}
+        <button className="btn" onClick={() => go(n)} style={step < n ? undefined : { visibility: 'hidden' }} tabIndex={step < n ? 0 : -1}>
+          {TIME.back}
+        </button>
       </div>
     </div>
   )

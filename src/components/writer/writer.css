@@ -130,7 +130,9 @@
   white-space: nowrap;
 }
 .writer-time-label {
-  min-width: 90px;
+  width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
 }
 .writer-time-note {
