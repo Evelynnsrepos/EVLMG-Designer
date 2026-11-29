@@ -143,8 +143,9 @@ interface TrackState {
 
 /** Should this transaction be recorded? Not undo/redo, not a teammate's typing, not our own accept/reject. */
 function recordable(t: Transaction) {
-  if (!t.docChanged || t.getMeta(SKIP) || t.getMeta('history$') || t.getMeta('y-sync$') || t.getMeta('addToHistory') === false) return false
-  return t.steps.every((s) => s instanceof ReplaceStep)
+  if (!t.docChanged || t.getMeta(SKIP) || t.getMeta('history$') || t.getMeta('y-sync$') || t.getMeta('addToHistory') === false || t.getMeta('preventUpdate')) return false
+  // Loading or replacing the whole text (opening the document, Edit as Markdown) is not someone's change.
+  return t.steps.every((s, i) => s instanceof ReplaceStep && !(s.from === 0 && s.to === t.docs[i].content.size))
 }
 /** Plain typing or pasting: only adds text. Input rules look at exactly these, so they must not be changed on the spot. */
 const onlyAdds = (t: Transaction) => t.steps.every((s) => (s as ReplaceStep).from === (s as ReplaceStep).to)
@@ -288,6 +289,15 @@ export const TrackChanges = Extension.create<{ enabled: () => boolean; author: (
             const decos: Decoration[] = []
             // Typed text waiting for its mark already counts for the margin line.
             for (const p of s.pending) decos.push(Decoration.inline(p.from, p.to, { class: 'richtext-insertion' }))
+            // The margin line next to every changed paragraph; hovering it says so.
+            state.doc.descendants((node, pos) => {
+              if (!node.isTextblock) return
+              let changed = removedOf(node).length > 0
+              if (!changed) node.forEach((c) => void (changed ||= c.marks.some((m) => m.type.name === 'insertion')))
+              if (!changed) changed = s.pending.some((p) => p.from < pos + node.nodeSize && p.to > pos)
+              if (changed) decos.push(Decoration.widget(pos + 1, changeBar, { side: -2, ignoreSelection: true, key: `bar:${getLang()}` }))
+              return false
+            })
             for (const { pos, node } of withRemoved(state.doc)) {
               const parts = removedOf(node).filter((r) => s.at === null || r.at <= s.at)
               if (s.at === null && parts.length) {
@@ -330,6 +340,13 @@ function removedBubble(words: string[]) {
   }
   dot.append(pop)
   return dot
+}
+function changeBar() {
+  const bar = document.createElement('span')
+  bar.className = 'richtext-changebar'
+  bar.contentEditable = 'false'
+  bar.dataset.tip = getLang() === 'de' ? '✓ Änderungen werden verfolgt' : '✓ Changes tracked'
+  return bar
 }
 function pastText(text: string) {
   const span = document.createElement('span')
