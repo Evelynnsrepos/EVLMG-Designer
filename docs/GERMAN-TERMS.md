@@ -1,7 +1,7 @@
 # German interface: word list
 
 Words that must stay the same everywhere in the German interface. Evelynn reviewed these on 2026-11-17, then each
-translated part. Code: `localized(UI_EN, UI_DE)` from `src/shared/i18n`. Translated so far: Settings window, Relationships (needs her review), Tool map (needs her review).
+translated part. Code: `localized(UI_EN, UI_DE)` from `src/shared/i18n`. Translated so far: Settings window, Relationships (needs her review), Tool map (needs her review), Spreadsheet import/export buttons (needs her review).
 
 | English | German | Note |
 |---|---|---|
