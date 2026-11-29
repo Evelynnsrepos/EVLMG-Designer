@@ -3,7 +3,7 @@ import type { Entity, EntityType, Id } from '@/core/model'
 import type { PanelProps } from '@/core/registry'
 import { loadDocumentNow, updateDocument, useDocument, useDocumentsOfType, useProjectStore, useUndoRedoKeys } from '@/core/state'
 import { createDamagePresetDoc, damagePresetFormula, type DamagePresetDoc } from '@/shared/calculators'
-import { confirmDialog, promptDialog } from '@/shared/dialogs'
+import { choiceDialog, confirmDialog, promptDialog } from '@/shared/dialogs'
 import { DRAG_MIME, type DragPayload } from '@/shell/editor/actions'
 import { Engine, entryTable, setCalcPresets, setLookupEntries, type LookupEntry } from './engine'
 import { lookupEntries, statWriteBack, type WriteBack } from './lookup'
@@ -34,11 +34,13 @@ import {
   type Workbook,
 } from './model'
 import { CalcPanel, Toolbar } from './Toolbar'
+import { IO_UI } from './ioText'
 import { ChartBox } from './Chart'
 import { chartData } from './chartData'
 import { parseCSV, toCSV } from '@/shared/csv'
 import { parseRange } from './range'
-import { saveTextFile, safeFileName } from '@/core/export'
+import { saveBinaryFile, saveTextFile, safeFileName } from '@/core/export'
+import { readWorkbook, SHEET_FILE, writeWorkbook } from '@/shared/xlsx'
 import { newId } from '@/core/model'
 import './spreadsheet.css'
 import { pointIn, zoomOf } from '@/shared/zoom'
@@ -708,7 +710,8 @@ export default function View({ documentId, active }: PanelProps) {
         onInsertCalc={(name) => writeCells({ [activeKey]: { v: `=CALC("${name.replace(/"/g, '""')}")`, s: activeCell?.s } })}
         onChart={addChart}
         onExportCSV={() => void exportCSV()}
-        onImportCSV={importCSV}
+        onExportXlsx={() => void exportXlsx()}
+        onImport={(f) => void importFile(f)}
       />
       <div className="ss-bar">
         <span className="ss-namebox">{rangeName(range)}</span>
@@ -1048,15 +1051,48 @@ export default function View({ documentId, active }: PanelProps) {
     }
     await saveTextFile({ title: 'Export sheet as CSV', defaultName: `${safeFileName(sheet.name)}.csv`, text: toCSV(lines), filter: { name: 'CSV', extensions: ['csv'] } })
   }
-  function importCSV(text: string, fileName: string) {
-    const rows = parseCSV(text)
+  /** Every sheet of the workbook, values only (numbers stay numbers so they add up in the other program). */
+  async function exportXlsx() {
+    const sheets = wb.sheets.map((sh) => {
+      const size = usedSize(sh)
+      const rows: unknown[][] = []
+      for (let r = 0; r < size.rows; r++) {
+        const line: unknown[] = []
+        for (let c = 0; c < size.cols; c++) {
+          const cell = sh.cells[addr(c, r)]
+          const s = cell ? engine.shown(sh.id, c, r) : null
+          line.push(!cell || !s ? '' : (s.error ?? (typeof s.value === 'number' && !s.isDate ? s.value : formatValue(s.value, cell.s, s.isDate))))
+        }
+        rows.push(line)
+      }
+      return { name: sh.name, rows }
+    })
+    const bytes = await writeWorkbook(sheets)
+    await saveBinaryFile({ title: IO_UI.saveXlsx, defaultName: `${safeFileName(documents?.find((d) => d.id === documentId)?.title ?? sheet.name)}.xlsx`, bytes, filter: { name: 'Excel', extensions: ['xlsx'] } })
+  }
+  async function importFile(f: File) {
+    const base = f.name.replace(/\.[^.]+$/, '') || 'Import'
+    if (!SHEET_FILE.test(f.name)) return importSheets([{ name: base, rows: parseCSV(await f.text()) }])
+    try {
+      const sheets = await readWorkbook(await f.arrayBuffer())
+      importSheets(sheets.length === 1 ? [{ ...sheets[0], name: base }] : sheets)
+    } catch {
+      await choiceDialog({ title: IO_UI.import, message: IO_UI.cantOpen(f.name), choices: ['OK'] })
+    }
+  }
+  /** Each imported sheet becomes a new sheet in this workbook. */
+  function importSheets(sheets: { name: string; rows: string[][] }[]) {
     update((w) => {
-      const base = fileName.replace(/\.[^.]+$/, '') || 'Import'
-      let name = base
-      for (let n = 2; w.sheets.some((s) => s.name.toLowerCase() === name.toLowerCase()); n++) name = `${base} ${n}`
-      const sh = newSheet(name)
-      rows.forEach((line, r) => line.forEach((v, c) => v !== '' && (sh.cells[addr(c, r)] = { v })))
-      return { ...w, sheets: [...w.sheets, sh], activeSheetId: sh.id }
+      const added: Sheet[] = []
+      for (const src of sheets) {
+        const base = src.name.trim() || 'Import'
+        let name = base
+        for (let n = 2; [...w.sheets, ...added].some((s) => s.name.toLowerCase() === name.toLowerCase()); n++) name = `${base} ${n}`
+        const sh = newSheet(name)
+        src.rows.forEach((line, r) => line.forEach((v, c) => v !== '' && (sh.cells[addr(c, r)] = { v })))
+        added.push(sh)
+      }
+      return { ...w, sheets: [...w.sheets, ...added], activeSheetId: added[0]?.id ?? w.activeSheetId }
     })
     setSel({ anchor: { col: 0, row: 0 }, focus: { col: 0, row: 0 } })
   }
