@@ -27,8 +27,9 @@ pub fn apply_env() {
   let vars: &[&str] = match read_mode().as_str() {
     "no-dmabuf" => &["WEBKIT_DISABLE_DMABUF_RENDERER"],
     "software" => &["WEBKIT_DISABLE_DMABUF_RENDERER", "WEBKIT_DISABLE_COMPOSITING_MODE", "LIBGL_ALWAYS_SOFTWARE"],
-    // NVIDIA uses the fast handover too; "Older screen handover" in Settings helps if the window stays blank there.
-    _ => &[],
+    // Still drawn on the graphics card, but frames reach the screen through shared memory: WebKitGTK's DMA-BUF buffers
+    // squashed the Draw canvas under the animated QuickSelect (AMD/Mesa) and can stay blank on NVIDIA.
+    _ => &["WEBKIT_DMABUF_RENDERER_FORCE_SHM"],
   };
   for v in vars {
     // A value the user set themselves wins.
