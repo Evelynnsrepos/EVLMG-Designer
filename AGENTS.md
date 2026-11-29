@@ -136,7 +136,7 @@ GitHub Releases page. Update the README feature list and the in-app user guide (
 ### Commits
 
 - Small, focused commits, imperative subject (`Add drop table editor to Enemy List`), reference requirement IDs in the body.
-- End commit messages with the co-author line your harness requires.
+- Commits carry only Evelynn's name (`Evelynnsrepos <evelopment.games@proton.me>`): no co-author or session trailer lines (Evelynn's rule).
 - Do not push or open pull requests unless asked.
 
 ## Mobile app: keep it compatible
