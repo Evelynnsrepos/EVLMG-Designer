@@ -820,12 +820,12 @@
   border-bottom: 2px solid #e0a800;
   cursor: pointer;
 }
-/* Tracked changes never restyle the text: a thin bar in the margin marks each changed paragraph,
-   deleted words shrink to a small dot where they were. Accept or reject them in the Comments panel. */
-.richtext-content :is(p, h1, h2, h3, h4, h5, h6):has(.richtext-insertion, .richtext-deletion) {
+/* Tracked changes never restyle the text: a thin line in the margin marks each changed paragraph, and
+   removed words wait in a circle left of it (hover or Tab to it to read them). Accept or reject in the Comments panel. */
+.richtext-content :is(p, h1, h2, h3, h4, h5, h6):is(:has(.richtext-insertion), [data-removed]) {
   position: relative;
 }
-.richtext-content :is(p, h1, h2, h3, h4, h5, h6):has(.richtext-insertion, .richtext-deletion)::after {
+.richtext-content :is(p, h1, h2, h3, h4, h5, h6):is(:has(.richtext-insertion), [data-removed])::after {
   content: '';
   position: absolute;
   left: -12px;
@@ -837,17 +837,56 @@
   opacity: 0.7;
   pointer-events: none;
 }
+/* Only in documents from before removed words moved out of the text; they move out when the document opens. */
 .richtext-deletion {
-  font-size: 0;
+  display: none;
 }
-.richtext-deletion::before {
-  content: '';
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin: 0 2px;
-  vertical-align: 0.15rem;
+.richtext-future {
+  display: none;
+}
+/* Time slider: words that were still there at that moment. */
+.richtext-past {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.richtext-removed {
+  position: absolute;
+  left: -36px;
+  top: 0.15em;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  background: var(--accent);
-  opacity: 0.7;
+  border: 1.5px solid var(--accent);
+  color: var(--accent);
+  background: var(--bg);
+  font: 600 10px/15px system-ui, sans-serif;
+  font-style: normal;
+  text-align: center;
+  text-decoration: none;
+  cursor: default;
+  user-select: none;
+}
+.richtext-removed-pop {
+  display: none;
+  position: absolute;
+  left: 22px;
+  top: -4px;
+  z-index: 5;
+  min-width: 140px;
+  max-width: 320px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated, var(--bg));
+  color: var(--text);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.2);
+  font: 400 13px/1.4 system-ui, sans-serif;
+  text-align: left;
+  white-space: normal;
+}
+.richtext-removed-pop span {
+  display: block;
+}
+.richtext-removed:is(:hover, :focus-visible) .richtext-removed-pop {
+  display: block;
 }

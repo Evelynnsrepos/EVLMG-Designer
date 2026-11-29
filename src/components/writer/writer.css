@@ -82,9 +82,67 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
+  position: relative;
+}
+/* Time slider for tracked changes: a small floating bar at the bottom of the page. */
+.writer-time {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 32px);
+  pointer-events: none;
+}
+.writer-time-bar,
+.writer-time-note {
+  pointer-events: auto;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow);
+}
+.writer-time-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 12px;
+  opacity: 0.75;
+  transition: opacity 0.15s;
+}
+.writer-time-bar:hover,
+.writer-time-bar:focus-within,
+.writer-time.is-past .writer-time-bar {
+  opacity: 1;
+}
+.writer-time-bar input[type='range'] {
+  width: min(320px, 40vw);
+  accent-color: var(--accent);
+}
+.writer-time-bar .btn,
+.writer-time-label {
+  white-space: nowrap;
+}
+.writer-time-label {
+  min-width: 90px;
+  font-variant-numeric: tabular-nums;
+}
+.writer-time-note {
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--text);
 }
 .writer-page .richtext-content .ProseMirror {
   max-width: var(--writer-width);
+  /* Room for the track changes line and removed-words circle in the margin. */
+  padding-left: 44px;
   font-size: var(--writer-size);
   line-height: var(--writer-spacing);
 }
