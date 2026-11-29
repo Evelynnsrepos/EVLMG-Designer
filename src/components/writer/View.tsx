@@ -1,8 +1,9 @@
 import type { Editor } from '@tiptap/core'
-import { CircleHelp, Copy, Download, FileCode2, FileText, GitCompareArrows, Highlighter, Info, ListTree, MessagesSquare, PanelsTopLeft, Sheet, Upload } from 'lucide-react'
+import { CircleHelp, History, Copy, Download, FileCode2, FileText, GitCompareArrows, Highlighter, Info, ListTree, MessagesSquare, PanelsTopLeft, Sheet, Upload } from 'lucide-react'
 import { useEditorState } from '@tiptap/react'
 import { newDocument } from '@/shell/editor/actions'
-import { listRemarks } from '@/shared/richtext/review'
+import { changeMoments, listRemarks, showMoment, shownMoment } from '@/shared/richtext/review'
+import { localized, useLang } from '@/shared/i18n'
 import { ReviewPanel } from './ReviewPanel'
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { saveBinaryFile, saveTextFile } from '@/core/export'
@@ -248,6 +249,7 @@ export default function View({ documentId }: PanelProps) {
           extraFormats
           markdownSyntax={syntaxOn}
         />
+        {editor && !source && view.side === 'review' && <TimeSlider editor={editor} />}
       </div>
       {view.side && editor && (
         <aside className="writer-side" aria-label={view.side === 'outline' ? UI.outline : view.side === 'review' ? UI.review : UI.help}>
@@ -337,6 +339,71 @@ function WordCount({ body, resolve }: { body: RichTextDoc; resolve: LabelResolve
     <span className="writer-words" title={UI.stats(count.chars)}>
       {UI.words(count.words)} · {UI.minutes(Math.max(1, Math.round(count.words / 200)))}
     </span>
+  )
+}
+
+const TIME = localized(
+  {
+    label: 'Changes over time: slide back to see the text as it was',
+    now: 'Now',
+    before: 'Before the changes',
+    back: 'Back to now',
+    paused: 'Looking back. Typing is paused until you go back to now.',
+  },
+  {
+    label: 'Änderungen im Verlauf: zurückschieben, um den Text zu sehen, wie er war',
+    now: 'Jetzt',
+    before: 'Vor den Änderungen',
+    back: 'Zurück zu jetzt',
+    paused: 'Du schaust zurück. Schreiben geht wieder, wenn du zurück zu jetzt gehst.',
+  },
+)
+
+/** A slider through every tracked change: slide back and the text shows how it was at that moment. */
+function TimeSlider({ editor }: { editor: Editor }) {
+  useLang()
+  const s = useEditorState({
+    editor,
+    selector: ({ editor: e }) => ({ moments: changeMoments(e.state.doc), at: shownMoment(e.state) }),
+    equalityFn: (a, b) => !!a && !!b && a.at === b.at && a.moments.join() === b.moments.join(),
+  })
+  const { moments, at } = s
+  // Leaving the document (or no changes left) always brings the text back to now and editable.
+  useEffect(() => () => void (!editor.isDestroyed && shownMoment(editor.state) !== null && (showMoment(editor, null), editor.setEditable(true))), [editor])
+  if (!moments.length) return null
+  // Step 0 is before any change, step n is now; step k shows the changes up to moments[k - 1].
+  const n = moments.length
+  const step = at === null ? n : at < moments[0] ? 0 : moments.filter((m) => m <= at).length
+  const go = (k: number) => {
+    const past = k < n
+    editor.setEditable(!past)
+    showMoment(editor, past ? (k === 0 ? moments[0] - 1 : moments[k - 1]) : null)
+  }
+  const when = (t: number) => new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  const label = step === n ? TIME.now : step === 0 ? TIME.before : when(moments[step - 1])
+  return (
+    <div className={step < n ? 'writer-time is-past' : 'writer-time'}>
+      <span className="writer-time-note" style={step < n ? undefined : { visibility: 'hidden' }}>{TIME.paused}</span>
+      <div className="writer-time-bar">
+        <History size={15} aria-hidden />
+        <input
+          type="range"
+          min={0}
+          max={n}
+          value={step}
+          aria-label={TIME.label}
+          aria-valuetext={label}
+          title={TIME.label}
+          onChange={(e) => go(Number(e.target.value))}
+          onWheel={(e) => go(Math.max(0, Math.min(n, step + (e.deltaY > 0 ? -1 : 1))))}
+        />
+        <span className="writer-time-label">{label}</span>
+        {/* Always takes its room, so the slider never moves under the mouse while dragging. */}
+        <button className="btn" onClick={() => go(n)} style={step < n ? undefined : { visibility: 'hidden' }} tabIndex={step < n ? 0 : -1}>
+          {TIME.back}
+        </button>
+      </div>
+    </div>
   )
 }
 
