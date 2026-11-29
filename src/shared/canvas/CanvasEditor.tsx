@@ -815,7 +815,8 @@ export function CanvasEditor<N extends NodeBase>(props: CanvasEditorProps<N>) {
           scaleX={s}
           scaleY={s}
         >
-          <KonvaLayer>
+          {/* Not listening while panning: the hit canvas is half of every redraw, and nothing is hit-tested then. */}
+          <KonvaLayer listening={!panning}>
             {layers.map(({ layer, nodes }) =>
               layer.hidden ? null : (
                 <Group key={layer.id} id={layer.id} name="canvas-layer" listening={!layer.locked && (!scopeLayerId || layer.id === scopeLayerId)}>
