@@ -3,6 +3,7 @@ import { pickAndImportAssets } from '@/core/assets'
 import type { AssetPath, Id } from '@/core/model'
 import { useDocument, useProjectStore } from '@/core/state'
 import { parseCSV } from '@/shared/csv'
+import { readWorkbook, SHEET_FILE } from '@/shared/xlsx'
 import { Modal } from '@/shared/ui'
 import type { CardDoc, SheetLike } from './model'
 import { applyImport, guessTargets, missingPictures, ownTextBoxes, pictureKey, sheetRows, type ImportResult, type Target } from './sheetImport'
@@ -86,7 +87,7 @@ export function ImportDialog({ d, cardId, update, onClose }: { d: CardDoc; cardI
           }}
         >
           <option value="">Choose…</option>
-          <option value="file">A CSV file (Excel, LibreOffice, Google Sheets: save or download as CSV)</option>
+          <option value="file">A file: Excel (.xlsx), LibreOffice (.ods) or CSV</option>
           {spreadsheets.map((s) => (
             <option key={s.id} value={s.id}>
               Spreadsheet: {s.title}
@@ -98,16 +99,19 @@ export function ImportDialog({ d, cardId, update, onClose }: { d: CardDoc; cardI
         ref={file}
         type="file"
         hidden
-        accept=".csv,.tsv,.txt,text/csv"
+        accept=".csv,.tsv,.txt,.xlsx,.xlsm,.xls,.ods,text/csv"
         onChange={async (e) => {
           const f = e.target.files?.[0]
           e.target.value = ''
-          if (f) load(parseCSV(await f.text()))
+          if (!f) return
+          // A workbook fills from its first sheet that has rows.
+          if (SHEET_FILE.test(f.name)) load((await readWorkbook(await f.arrayBuffer()).catch(() => [])).find((s) => s.rows.length)?.rows ?? [])
+          else load(parseCSV(await f.text()))
         }}
       />
       {source === 'file' && !rows ? (
         <button className="btn" onClick={() => file.current?.click()}>
-          Choose a CSV file
+          Choose a file
         </button>
       ) : null}
       {source && source !== 'file' ? <WorkbookRows key={source} documentId={source} onRows={load} /> : null}

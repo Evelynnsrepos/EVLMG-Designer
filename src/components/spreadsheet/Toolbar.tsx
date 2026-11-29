@@ -2,6 +2,8 @@ import { AlignCenter, AlignLeft, AlignRight, BarChart3, Bold, Calculator, Downlo
 import { useEffect, useRef, useState } from 'react'
 import { calcPreset } from './engine'
 import type { Border, CellStyle, NumberFormat } from './model'
+import { IO_UI } from './ioText'
+
 
 const FORMATS: { id: NumberFormat; label: string }[] = [
   { id: 'general', label: 'General' },
@@ -22,11 +24,13 @@ export function Toolbar({
   onInsertCalc,
   onChart,
   onExportCSV,
-  onImportCSV,
+  onExportXlsx,
+  onImport,
 }: {
   onChart(): void
   onExportCSV(): void
-  onImportCSV(text: string, fileName: string): void
+  onExportXlsx(): void
+  onImport(file: File): void
   style: CellStyle
   onStyle(patch: Partial<CellStyle> | ((s: CellStyle) => CellStyle)): void
   presets: string[]
@@ -119,22 +123,25 @@ export function Toolbar({
       <button className="btn btn-ghost ss-small" title="Chart from the selected cells" onClick={onChart}>
         <BarChart3 size={14} /> Chart
       </button>
-      <button className="btn btn-ghost ss-small" title="Import a CSV file as a new sheet" onClick={() => file.current?.click()}>
-        <Upload size={14} /> Import CSV
+      <button className="btn btn-ghost ss-small" title={IO_UI.importTitle} onClick={() => file.current?.click()}>
+        <Upload size={14} /> {IO_UI.import}
       </button>
       <input
         ref={file}
         type="file"
-        accept=".csv,.tsv,.txt,text/csv"
+        accept=".csv,.tsv,.txt,.xlsx,.xlsm,.xls,.ods,text/csv"
         hidden
-        onChange={async (e) => {
+        onChange={(e) => {
           const f = e.target.files?.[0]
           e.target.value = ''
-          if (f) onImportCSV(await f.text(), f.name)
+          if (f) onImport(f)
         }}
       />
-      <button className="btn btn-ghost ss-small" title="Save this sheet as a CSV file" onClick={onExportCSV}>
-        <Download size={14} /> Export CSV
+      <button className="btn btn-ghost ss-small" title={IO_UI.exportCSVTitle} onClick={onExportCSV}>
+        <Download size={14} /> {IO_UI.exportCSV}
+      </button>
+      <button className="btn btn-ghost ss-small" title={IO_UI.exportXlsxTitle} onClick={onExportXlsx}>
+        <Download size={14} /> {IO_UI.exportXlsx}
       </button>
       <span className="ss-sep" />
       <div className="ss-calcwrap">
