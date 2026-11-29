@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { MemoryFs, safeFolderName, setFs } from '../fs'
+import { getFs, MemoryFs, safeFolderName, setFs } from '../fs'
 import { createEntity } from '../model'
-import { computeStats, countWords, createProject, loadProject, saveCollection, writeDocument } from '.'
+import { computeStats, countWords, createProject, loadProject, projectPaths, saveCollection, writeDocument } from '.'
+
+
+const fileText = async (root: string) => getFs().readText(await projectPaths.document(root, 'writer', 'd1'))
 
 describe('project storage', () => {
   beforeEach(() => setFs(new MemoryFs()))
@@ -32,6 +35,13 @@ describe('project storage', () => {
     await saveCollection(p.root, 'item', [item])
     await writeDocument(p.root, 'wiki', 'a1', { id: 'a1', title: 'Ironhold', body: '<p>Dwarven city of stone</p>', color: 'red' })
     expect(await computeStats(p.root)).toEqual({ words: 3 + 1 + 4, images: 0 })
+  })
+
+  it('never empties a document file with a save that has no data (its document was closed)', async () => {
+    const p = await createProject({ name: 'Keep', description: '', components: ['writer'] })
+    await writeDocument(p.root, 'writer', 'd1', { body: 'kept' })
+    await writeDocument(p.root, 'writer', 'd1', undefined)
+    expect(await fileText(p.root)).toContain('kept')
   })
 })
 
