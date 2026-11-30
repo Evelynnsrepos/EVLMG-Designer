@@ -2,7 +2,7 @@
 # Update with every release: the .deb url and sha256 below, and a <release> line in the metainfo.
 id: io.github.Evelynnsrepos.Evelopment-Games-Designer
 runtime: org.gnome.Platform
-runtime-version: '51'
+runtime-version: '50'  # GNOME 51 (Nov 2026 update) made every tool slow on AMD; back to 51 once that is fixed
 sdk: org.gnome.Sdk
 command: evelopment-games-designer
 finish-args:
