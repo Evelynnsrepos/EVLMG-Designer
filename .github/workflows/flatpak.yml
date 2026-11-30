@@ -70,6 +70,8 @@ jobs:
         if: steps.version.outputs.ready == 'true'
         run: |
           flatpak --user remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          rt=$(sed -n "s/^runtime-version: '\([0-9.]*\)'.*/\1/p" packaging/flatpak/io.github.Evelynnsrepos.Evelopment-Games-Designer.yml)
+          flatpak --user install -y --noninteractive flathub "org.gnome.Platform//$rt"
           flatpak --user install -y --noninteractive evelopment-games-designer.flatpak
           missing=$(flatpak run --command=sh io.github.Evelynnsrepos.Evelopment-Games-Designer -c 'ldd /app/bin/evelopment-games-designer | grep "not found"' || true)
           echo "$missing"
