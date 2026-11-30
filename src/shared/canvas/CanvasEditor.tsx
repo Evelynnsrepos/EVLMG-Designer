@@ -829,8 +829,9 @@ export function CanvasEditor<N extends NodeBase>(props: CanvasEditorProps<N>) {
               ),
             )}
           </KonvaLayer>
+          {/* Not listening either: like panning, a drag never hit-tests, and the hit canvas is half of every redraw. */}
           {lift && (
-            <KonvaLayer>
+            <KonvaLayer listening={false}>
               {lift.live.map((n) => (
                 <NodeView key={n.id} node={n} type={typeOf(n)} ctx={ctx} editingText={editing?.id === n.id} />
               ))}
