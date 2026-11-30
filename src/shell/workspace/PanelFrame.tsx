@@ -57,8 +57,8 @@ export function PanelFrame({ panel }: { panel: Panel }) {
         openComponent(p.type, p.documentId, { targetId: panel.id, side: dropSide(e) })
       }}
     >
-      {/* Draw shows a bar under its top bar; every other tool a tiny pulsing dot. */}
-      <SaveBar dot={panel.type !== 'sketch'} />
+      {/* Draw and Writer (both save at good moments) show a bar under their top bar; every other tool a tiny pulsing dot. */}
+      <SaveBar dot={panel.type !== 'sketch' && panel.type !== 'writer'} />
       <header className="panel-header">
         {manifest && <manifest.icon size={13} />}
         <span className="panel-title">{title}</span>

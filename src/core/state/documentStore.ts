@@ -220,10 +220,32 @@ export async function copyDocument(type: ComponentType, fromId: Id, toId: Id) {
   setDoc(root, type, toId, copy)
 }
 
-/** Save a document now (ED-8: closing a component saves it). */
+/** Save a document now (ED-8: closing a component saves it), with a change still waiting in its editor. */
 export async function flushDocument(type: ComponentType, id: Id) {
   const root = useProjectStore.getState().root
-  if (root) await flush(keyOf(root, type, id))
+  if (!root) return
+  await flush(`${keyOf(root, type, id)}|live`)
+  await flush(keyOf(root, type, id))
+}
+
+/**
+ * Like `updateDocument`, but the change is applied at a good moment (see IDLE_SAVE_MS), and saved right then.
+ * For editors that keep the live text themselves (Writer), so typing does not redraw the tool or write files.
+ * Each call replaces the waiting change, so `recipe` should read the editor's latest state. Anything that saves
+ * the project (`flushAll`, `flushDocument`, closing, leaving the window) applies it first.
+ */
+export function updateDocumentLater<T>(type: ComponentType, id: Id, recipe: (current: T) => T, options?: { undoable?: boolean }) {
+  const root = useProjectStore.getState().root
+  if (!root) return
+  const key = keyOf(root, type, id)
+  scheduleSave(
+    `${key}|live`,
+    async () => {
+      updateDocument(root, type, id, recipe, options)
+      await flush(key)
+    },
+    IDLE_SAVE_MS,
+  )
 }
 
 /**

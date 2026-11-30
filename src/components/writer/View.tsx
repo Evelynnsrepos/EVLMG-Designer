@@ -10,7 +10,7 @@ import { saveBinaryFile, saveTextFile } from '@/core/export'
 import { loadDocxImages, richTextToDocx } from './docx'
 import { printHtml } from '@/shared/print'
 import type { PanelProps } from '@/core/registry'
-import { collabNames, useDocument, useProjectStore, useSettings } from '@/core/state'
+import { collabNames, flushDocument, updateDocumentLater, useDocument, useProjectStore, useSettings } from '@/core/state'
 import { useHotwheel } from '@/shared/hotwheel'
 import {
   combineRefProviders,
@@ -85,7 +85,7 @@ const UI = {
 }
 
 /** Regular Writer (spec 8.6): one rich text document per panel, live word count, Markdown and text export. */
-export default function View({ documentId }: PanelProps) {
+export default function View({ documentId, active }: PanelProps) {
   const ref = useProjectStore((s) => s.meta?.documents.find((d) => d.id === documentId))
   const doc = useDocument<WriterDoc>('writer', documentId ?? 'missing', createWriterDoc)
   const images = useProjectImages(doc.data?.body)
@@ -106,6 +106,13 @@ export default function View({ documentId }: PanelProps) {
     if (newRemark && view.side !== 'review') setView({ side: 'review' })
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [newRemark])
+  // Typing stays in the editor; it is saved at good moments like Draw: after a pause, when leaving the window or
+  // this tool, and on closing (see updateDocumentLater).
+  useEffect(() => {
+    if (!active && documentId) void flushDocument('writer', documentId)
+  }, [active, documentId])
+  useEffect(() => () => void (documentId && flushDocument('writer', documentId)), [documentId])
+  const isEmpty = useEditorState({ editor, selector: ({ editor: e }) => !!e?.isEmpty })
   const toggleSyntax = () => doc.update((d) => ({ ...d, markdownSyntax: !d.markdownSyntax }))
   /** The Markdown being edited in "Edit as Markdown", or null in the normal view. */
   const [source, setSource] = useState<{ start: string; text: string } | null>(null)
@@ -119,8 +126,9 @@ export default function View({ documentId }: PanelProps) {
   if (!documentId || !ref) return <div className="writer-empty">{UI.missing}</div>
   if (!doc.data || !images.ready) return <div className="writer-empty">{UI.loading}</div>
 
-  const body = doc.data.body
-  const setBody = (next: RichTextDoc) => doc.update((d) => ({ ...d, body: next }), { undoable: false })
+  // The text as typed so far; the stored one can be a little behind (see onChangeLater).
+  const body = () => (editor ? (editor.getJSON() as RichTextDoc) : doc.data!.body)
+  const setBody = (take: () => RichTextDoc) => updateDocumentLater<WriterDoc>('writer', documentId, (d) => ({ ...d, body: take() }), { undoable: false })
 
   const track = doc.data.trackChanges ?? TRACK_CHANGES_DEFAULT
   const page: WriterPage = doc.data.page ?? {}
@@ -138,7 +146,7 @@ export default function View({ documentId }: PanelProps) {
     ),
     table: <ToolButton icon={Sheet} label={UI.spreadsheet} run={() => newDocument('spreadsheet')} text="Spreadsheet" />,
   }
-  const markdown = () => exportDocument('', body, 'markdown', resolve).text
+  const markdown = () => exportDocument('', body(), 'markdown', resolve).text
   const closeSource = () => {
     // Untouched Markdown leaves the text as it was, formatting and all.
     if (source && editor && source.text !== source.start) editor.commands.setContent(markdownToRichText(source.text, (label) => findRefByLabel(refs, label)), { emitUpdate: true })
@@ -169,14 +177,14 @@ export default function View({ documentId }: PanelProps) {
           <span className="richtext-toolbar-sep" />
           <ToolButton icon={CircleHelp} label={UI.helpTitle} run={() => side('help')} active={view.side === 'help'} text={UI.help} />
           <ToolButton icon={FileCode2} label={UI.source} run={() => (source ? closeSource() : setSource({ start: markdown(), text: markdown() }))} active={!!source} text="Edit as Markdown" />
-          <ToolButton icon={Copy} label={UI.copy} run={() => void navigator.clipboard.writeText(exportDocument(ref.title, body, 'markdown', resolve).text)} text="Copy" />
+          <ToolButton icon={Copy} label={UI.copy} run={() => void navigator.clipboard.writeText(exportDocument(ref.title, body(), 'markdown', resolve).text)} text="Copy" />
         </>
       ),
     },
   ]
 
   const runExport = async (format: ExportFormat) => {
-    const out = exportDocument(ref.title, body, format, resolve)
+    const out = exportDocument(ref.title, body(), format, resolve)
     const f = EXPORT_FORMATS[format]
     await saveTextFile({
       title: UI.exportTitle(f.filterName),
@@ -193,8 +201,8 @@ export default function View({ documentId }: PanelProps) {
           value={ref.title}
           onCommit={(title) => useProjectStore.getState().renameDocument(documentId, title.trim() || UI.titlePlaceholder)}
         />
-        <WordCount body={body} resolve={resolve} />
-        {editor && editor.isEmpty && (
+        <WordCount editor={editor} body={doc.data.body} resolve={resolve} />
+        {editor && isEmpty && (
           <select className="input" style={{ width: 'auto' }} value="" aria-label="Start from a template" onChange={(e) => e.target.value && editor.commands.setContent(SPEC_TEMPLATES.find((t) => t.id === e.target.value)!.html, { emitUpdate: true })}>
             <option value="">Start from a template…</option>
             {SPEC_TEMPLATES.map((t) => (
@@ -210,14 +218,14 @@ export default function View({ documentId }: PanelProps) {
           onPdf={() => editor && printHtml(printPage(ref.title, editor.view.dom.innerHTML, page))}
           onHtml={() =>
             editor &&
-            void saveTextFile({ title: UI.html, defaultName: exportDocument(ref.title, body, 'text', resolve).name.replace(/\.txt$/, '.html'), text: printPage(ref.title, editor.view.dom.innerHTML, page), filter: { name: 'Web page', extensions: ['html'] } })
+            void saveTextFile({ title: UI.html, defaultName: exportDocument(ref.title, body(), 'text', resolve).name.replace(/\.txt$/, '.html'), text: printPage(ref.title, editor.view.dom.innerHTML, page), filter: { name: 'Web page', extensions: ['html'] } })
           }
           onDocx={async () => {
-            const name = exportDocument(ref.title, body, 'text', resolve).name.replace(/\.txt$/, '.docx')
-            const imgs = await loadDocxImages(body, images.resolveImageSrc ?? ((s) => s))
-            await saveBinaryFile({ title: UI.docx, defaultName: name, bytes: richTextToDocx(ref.title, body, page, resolve, imgs), filter: { name: 'Document', extensions: ['docx'] } })
+            const name = exportDocument(ref.title, body(), 'text', resolve).name.replace(/\.txt$/, '.docx')
+            const imgs = await loadDocxImages(body(), images.resolveImageSrc ?? ((s) => s))
+            await saveBinaryFile({ title: UI.docx, defaultName: name, bytes: richTextToDocx(ref.title, body(), page, resolve, imgs), filter: { name: 'Document', extensions: ['docx'] } })
           }}
-          onCopy={() => navigator.clipboard.writeText(exportDocument(ref.title, body, 'markdown', resolve).text)} />
+          onCopy={() => navigator.clipboard.writeText(exportDocument(ref.title, body(), 'markdown', resolve).text)} />
       </header>
       <div className="writer-body">
       <div className={view.paper ? 'writer-page is-paper' : 'writer-page'} style={{ '--writer-header': JSON.stringify(page.header ?? ''), '--writer-footer': JSON.stringify(page.footer ?? ''),  '--writer-size': `${view.size}px`, '--writer-spacing': view.spacing, '--writer-width': view.width ? `${view.width}px` : 'none' } as CSSProperties}>
@@ -238,8 +246,8 @@ export default function View({ documentId }: PanelProps) {
           ribbonExtras={ribbonExtras}
           trackChanges={track}
           key={documentId}
-          value={body}
-          onChange={setBody}
+          value={doc.data.body}
+          onChangeLater={setBody}
           liveTextName={collabNames.text(collabNames.document('writer', documentId), 'body')}
           refs={refs}
           pickImage={images.pickImage}
@@ -257,7 +265,7 @@ export default function View({ documentId }: PanelProps) {
           {view.side === 'review' ? (
             <ReviewPanel editor={editor} />
           ) : view.side === 'outline' ? (
-            <Outline body={body} editor={editor} />
+            <Outline editor={editor} />
           ) : (
             <>
               <p className="muted">{syntaxOn ? UI.helpOn : UI.helpOff}</p>
@@ -326,15 +334,25 @@ function TitleInput({ value, onCommit }: { value: string; onCommit: (title: stri
   )
 }
 
-/** Live word count and reading time; recounted a moment after typing stops so long documents stay smooth. */
-function WordCount({ body, resolve }: { body: RichTextDoc; resolve: LabelResolver }) {
-  const stats = () => ({ words: countRichTextWords(body, resolve), chars: richTextToPlainText(body, resolve).length })
-  const [count, setCount] = useState(stats)
+/** The editor's text, read again a moment after typing stops, so long documents stay smooth. */
+function useLiveBody(editor: Editor | null, fallback: RichTextDoc): RichTextDoc {
+  const [body, setBody] = useState(() => (editor ? (editor.getJSON() as RichTextDoc) : fallback))
   useEffect(() => {
-    const t = setTimeout(() => setCount(stats()), 250)
-    return () => clearTimeout(t)
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [body, resolve])
+    if (!editor) return
+    let t: ReturnType<typeof setTimeout> | undefined
+    const read = () => !editor.isDestroyed && setBody(editor.getJSON() as RichTextDoc)
+    const later = () => (clearTimeout(t), (t = setTimeout(read, 250)))
+    read()
+    editor.on('update', later)
+    return () => (clearTimeout(t), void editor.off('update', later))
+  }, [editor])
+  return editor ? body : fallback
+}
+
+/** Live word count and reading time; recounted a moment after typing stops so long documents stay smooth. */
+function WordCount({ editor, body: stored, resolve }: { editor: Editor | null; body: RichTextDoc; resolve: LabelResolver }) {
+  const body = useLiveBody(editor, stored)
+  const count = useMemo(() => ({ words: countRichTextWords(body, resolve), chars: richTextToPlainText(body, resolve).length }), [body, resolve])
   return (
     <span className="writer-words" title={UI.stats(count.chars)}>
       {UI.words(count.words)} · {UI.minutes(Math.max(1, Math.round(count.words / 200)))}
@@ -408,7 +426,8 @@ function TimeSlider({ editor }: { editor: Editor }) {
 }
 
 /** The top-level headings as a clickable list. */
-function Outline({ body, editor }: { body: RichTextDoc; editor: Editor }) {
+function Outline({ editor }: { editor: Editor }) {
+  const body = useLiveBody(editor, { type: 'doc' })
   const text = (n: RichTextDoc): string => n.text ?? (n.content ?? []).map(text).join('')
   const headings = (body.content ?? []).filter((n) => n.type === 'heading')
   const jump = (index: number) => {

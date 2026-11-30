@@ -47,6 +47,11 @@ export interface RichTextEditorProps {
   value: RichTextDoc | null | undefined
   /** Called on every edit with the new document. Save it with `doc.update(() => next, { undoable: false })`. */
   onChange?: (next: RichTextDoc) => void
+  /**
+   * Instead of `onChange` (Writer): called on every edit with a function that gives the new document. Call it
+   * only when you save (e.g. with `updateDocumentLater`), so long texts don't build their JSON at every key.
+   */
+  onChangeLater?: (take: () => RichTextDoc) => void
   /** Where `[[` links come from. Defaults to the project's entities. */
   refs?: RefProvider
   /** Ask the user for an image. Defaults to a prompt for a path or URL until the asset helper (F2) exists. */
@@ -118,6 +123,7 @@ interface LiveProps {
   resolveImageSrc?: (src: string) => string
   importImages?: ImageImporter
   onChange?: (next: RichTextDoc) => void
+  onChangeLater?: (take: () => RichTextDoc) => void
   placeholder: string
   syntax: boolean
   /** The `/` insert menu (Writer). */
@@ -168,6 +174,7 @@ function buildExtensions(live: RefObject<LiveProps>, onMisspelling: (hit: ProofH
 export function RichTextEditor({
   value,
   onChange,
+  onChangeLater,
   refs,
   pickImage = defaultPickImage,
   resolveImageSrc,
@@ -192,9 +199,9 @@ export function RichTextEditor({
   const [misspelling, setMisspelling] = useState<ProofHit | null>(null)
   const [finding, setFinding] = useState(false)
   const onFind = toolbar && editable ? () => setFinding(true) : undefined
-  const live = useRef<LiveProps>({ provider, resolveImageSrc, importImages, onChange, placeholder, syntax: markdownSyntax, inserts: extraFormats, onFind, track: trackChanges })
+  const live = useRef<LiveProps>({ provider, resolveImageSrc, importImages, onChange, onChangeLater, placeholder, syntax: markdownSyntax, inserts: extraFormats, onFind, track: trackChanges })
   useEffect(() => {
-    live.current = { provider, resolveImageSrc, importImages, onChange, placeholder, syntax: markdownSyntax, inserts: extraFormats, onFind, track: trackChanges }
+    live.current = { provider, resolveImageSrc, importImages, onChange, onChangeLater, placeholder, syntax: markdownSyntax, inserts: extraFormats, onFind, track: trackChanges }
   })
   const lastEmitted = useRef<RichTextDoc | null>(null)
   // The extensions only read `live` inside editor callbacks, never during render.
@@ -229,6 +236,12 @@ export function RichTextEditor({
       onUpdate: ({ editor, transaction }) => {
         const emit = () => {
           if (editor.isDestroyed) return
+          const later = live.current.onChangeLater
+          if (later) {
+            // The document as it is now; it never changes, so it can be turned into JSON after the editor closed.
+            const doc = editor.state.doc
+            return later(() => (lastEmitted.current = doc.toJSON() as RichTextDoc))
+          }
           const next = editor.getJSON()
           lastEmitted.current = next
           live.current.onChange?.(next)
