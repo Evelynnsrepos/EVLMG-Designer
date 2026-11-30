@@ -32,9 +32,9 @@
 </p>
 
 <p align="center">
-  <a href="docs/media/evlmg-showcase.mp4"><img src="docs/images/preview-showcase.webp" width="800" alt="EVLMG Designer 0.21 in action: Import from Git lists your GitHub projects, Import all, project folders, dragging a jump point into text, typing a story node and a brainstorm board"></a>
+  <a href="docs/media/evlmg-showcase.mp4"><img src="docs/images/preview-showcase.webp" width="800" alt="EVLMG Designer trailer: sync your projects for free through your own private GitHub, work together live on the same board, then Writer, story branches, timelines, items, status effects, behaviour, balance, pacing, Draw, ASCII art, pixel art, Material Lab, cards, pitch decks, spreadsheets, Code Studio and tasks: 60 tools in one project"></a>
   <br>
-  <a href="docs/media/evlmg-showcase.mp4">▶ Watch the video with sound</a>
+  <a href="docs/media/evlmg-showcase.mp4">▶ Watch the full trailer (0:33)</a>
 </p>
 
 <p align="center"><b>One program for designing your whole game.</b></p>
