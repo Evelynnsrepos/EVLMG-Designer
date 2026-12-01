@@ -12,7 +12,7 @@ name = "egd_alpha_lib"
 crate-type = ["rlib"]
 
 [build-dependencies]
-tauri-build = "=3.0.0-alpha.4"
+tauri-build = { version = "=3.0.0-alpha.4", features = [] }
 
 [dependencies]
 serde_json = "1.0"
