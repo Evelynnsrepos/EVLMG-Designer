@@ -70,7 +70,33 @@ export interface VTextNode extends TextNode, Grouped {
   align?: 'left' | 'center' | 'right'
 }
 
-export type VectorNode = ShapeNode | PathNode | VTextNode
+/** A symbol placed in the drawing: the symbol's items drawn into this box. Edit the symbol once, every copy changes. */
+export interface SymbolNode extends NodeBase, Grouped {
+  kind: 'vsymbol'
+  symbolId: string
+  width: number
+  height: number
+}
+
+/** A reusable piece (gem, frame, badge) shared by every Vector drawing in the project. */
+export interface VSymbol {
+  id: string
+  name: string
+  width: number
+  height: number
+  /** In the symbol's own box, (0, 0)–(width, height). */
+  nodes: VectorNode[]
+}
+
+/** The project's symbols, one document for all Vector drawings. */
+export interface SymbolLib {
+  symbols: VSymbol[]
+}
+
+export const SYMBOLS_DOC = 'symbols'
+export const createSymbolLib = (): SymbolLib => ({ symbols: [] })
+
+export type VectorNode = ShapeNode | PathNode | VTextNode | SymbolNode
 export type PaintNode = ShapeNode | PathNode
 
 export const isPaint = (n: VectorNode | undefined): n is PaintNode => n?.kind === 'vshape' || n?.kind === 'vpath'
@@ -230,7 +256,7 @@ function transformOf(nd: NodeBase) {
 }
 
 /** The artboard as a standalone SVG file. Hidden layers and items are left out. */
-export function toSvg(d: Pick<VectorDoc, 'artboard' | 'scene'>): string {
+export function toSvg(d: Pick<VectorDoc, 'artboard' | 'scene'>, symbols?: SymbolLib): string {
   const { width: w, height: h, bgColor } = d.artboard
   const defs: string[] = []
   const body: string[] = []
@@ -239,20 +265,28 @@ export function toSvg(d: Pick<VectorDoc, 'artboard' | 'scene'>): string {
     if (layer.hidden) continue
     for (const nd of nodes) {
       if (nd.hidden) continue
-      const tr = transformOf(nd)
-      if (nd.kind === 'text') {
-        const anchor = nd.align === 'center' ? 'middle' : nd.align === 'right' ? 'end' : 'start'
-        const x = nd.align === 'center' ? nd.width / 2 : nd.align === 'right' ? nd.width : 0
-        const lines = nd.text.split('\n')
-        const tspans = lines.map((line, i) => `<tspan x="${num(x)}" y="${num(nd.fontSize * (0.92 + i * 1.2))}">${esc(line)}</tspan>`).join('')
-        const style = `${nd.bold ? ' font-weight="bold"' : ''}${nd.italic ? ' font-style="italic"' : ''}${anchor !== 'start' ? ` text-anchor="${anchor}"` : ''}`
-        body.push(`<text transform="${tr}" font-family="${esc(textFont(nd))}" font-size="${num(nd.fontSize)}"${style} fill="${esc(nd.textColor ?? '#000000')}">${tspans}</text>`)
-        continue
-      }
-      body.push(paintSvg(nd, tr, defs))
+      body.push(nodeSvg(nd, transformOf(nd), defs, symbols, 0))
     }
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${num(w)}" height="${num(h)}" viewBox="0 0 ${num(w)} ${num(h)}">${defs.length ? `<defs>${defs.join('')}</defs>` : ''}${body.join('')}</svg>`
+}
+
+function nodeSvg(nd: VectorNode, tr: string, defs: string[], symbols: SymbolLib | undefined, depth: number): string {
+  if (nd.kind === 'vsymbol') {
+    const sym = symbols?.symbols.find((x) => x.id === nd.symbolId)
+    if (!sym || depth > 3) return ''
+    const inner = sym.nodes.filter((p) => !p.hidden).map((p) => nodeSvg(p, transformOf(p), defs, symbols, depth + 1))
+    return `<g transform="${tr} scale(${num(nd.width / (sym.width || 1))} ${num(nd.height / (sym.height || 1))})">${inner.join('')}</g>`
+  }
+  if (nd.kind === 'text') {
+    const anchor = nd.align === 'center' ? 'middle' : nd.align === 'right' ? 'end' : 'start'
+    const x = nd.align === 'center' ? nd.width / 2 : nd.align === 'right' ? nd.width : 0
+    const lines = nd.text.split('\n')
+    const tspans = lines.map((line, i) => `<tspan x="${num(x)}" y="${num(nd.fontSize * (0.92 + i * 1.2))}">${esc(line)}</tspan>`).join('')
+    const style = `${nd.bold ? ' font-weight="bold"' : ''}${nd.italic ? ' font-style="italic"' : ''}${anchor !== 'start' ? ` text-anchor="${anchor}"` : ''}`
+    return `<text transform="${tr}" font-family="${esc(textFont(nd))}" font-size="${num(nd.fontSize)}"${style} fill="${esc(nd.textColor ?? '#000000')}">${tspans}</text>`
+  }
+  return paintSvg(nd, tr, defs)
 }
 
 /** One shape or path as SVG: fill, outline (inside/outside, dashes, thinner towards) and line ends, in one group. */
