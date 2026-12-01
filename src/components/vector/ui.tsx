@@ -144,8 +144,18 @@ export function MenuButton(p: { label: string; icon: ReactNode; text?: string; o
     const close = (e: PointerEvent) => {
       if (!wrap.current?.contains(e.target as Node)) p.onOpen(false)
     }
+    // Esc closes the menu (and keeps the shell's Layout Mode shut, ED-7).
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      p.onOpen(false)
+    }
     window.addEventListener('pointerdown', close, true)
-    return () => window.removeEventListener('pointerdown', close, true)
+    window.addEventListener('keydown', esc, true)
+    return () => {
+      window.removeEventListener('pointerdown', close, true)
+      window.removeEventListener('keydown', esc, true)
+    }
   }, [p, p.open])
   return (
     <div className="vec-menu-wrap" ref={wrap}>
