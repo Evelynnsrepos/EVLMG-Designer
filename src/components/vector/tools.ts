@@ -5,6 +5,7 @@ import { Blend, Brush, Combine, MousePointer2, PenTool, Pipette, Slash, Spline }
 import { newId } from '@/core/model'
 import { addNodes, deleteNodes, startMarquee, startMove, translateNodes, type CanvasApi, type CanvasTool, type Id, type Rect, type Scene, type ToolPointerEvent } from '@/shared/canvas'
 import { combine, fitCurve, regions, type Piece } from './geom'
+import { movePoints } from './pathEdit'
 import { geomOf, isPaint, type Look, type PaintNode, type PathNode, type VectorNode } from './model'
 import type { Guide } from './snap'
 import { applyMatrix, dragPart, insertAnchor, invertMatrix, nearestSegment, nodeMatrix, normalize, pathD, removeAnchor, toggleSmooth, type Anchor, type SubPath, type XY } from './paths'
@@ -372,51 +373,100 @@ export function pickPart(n: PathNode, world: XY, tolWorld: number, picked: Point
 
 export function pointsTool(o: {
   editing(): PathNode | null
-  picked(): PointPick | null
-  setPicked(p: PointPick | null): void
+  /** Picked points; the last one is the one whose handles show. */
+  picks(): PointPick[]
+  setPicks(p: PointPick[]): void
   /** Clicked another shape: edit that one instead (live shapes become points first). */
   switchTo(id: Id | null): void
   snapper: Snapper
 }): CanvasTool<VectorNode> {
+  const same = (a: PointPick, b: PointPick) => a.sp === b.sp && a.i === b.i
   const removePicked = (api: Api) => {
     const n = o.editing()
-    const p = o.picked()
-    if (!n || !p) return false
-    const paths = removeAnchor(n.paths, p.sp, p.i)
-    o.setPicked(null)
+    const picks = o.picks()
+    if (!n || !picks.length) return false
+    // Highest numbers first, so the others keep theirs.
+    const order = [...picks].sort((a, b) => b.sp - a.sp || b.i - a.i)
+    let paths = n.paths
+    for (const p of order) paths = removeAnchor(paths, p.sp, p.i)
+    o.setPicks([])
     api.update((s) => (paths.length ? { ...s, nodes: s.nodes.map((x) => (x.id === n.id ? withPaths(n, paths) : x)) } : deleteNodes(s, [n.id])))
     if (!paths.length) o.switchTo(null)
     return true
   }
   return {
     id: 'points',
-    label: 'Edit points (A): drag points and handles, click the outline to add a point, double-click a point for corner/smooth, Delete removes it',
+    label: 'Edit points (A): drag points and handles, click the outline to add a point, Shift-click or drag a box to pick several, double-click a point for corner/smooth, Delete removes it',
     icon: Spline,
     shortcut: 'A',
     keyId: 'vector.points',
     pointerDown(e, api) {
       if (e.button !== 0) return
       const n = o.editing()
-      const hit = n ? pickPart(n, [e.world.x, e.world.y], GRAB_PX / api.viewport.scale, o.picked()) : null
+      const picks = o.picks()
+      const picked = picks[picks.length - 1] ?? null
+      const hit = n ? pickPart(n, [e.world.x, e.world.y], GRAB_PX / api.viewport.scale, picked) : null
       if (!n || !hit) {
-        o.setPicked(null)
-        o.switchTo(e.targetId)
-        return
+        // Empty space: drag a box to pick points; a plain click leaves (or edits the shape clicked).
+        if (!n || (e.targetId && e.targetId !== n.id)) {
+          o.setPicks([])
+          o.switchTo(e.targetId)
+          return
+        }
+        const a: XY = [e.world.x, e.world.y]
+        let b = a
+        const keep = e.shift ? picks : []
+        return {
+          move(m) {
+            b = [m.world.x, m.world.y]
+            const box: SubPath = { closed: true, anchors: [{ p: a }, { p: [b[0], a[1]] }, { p: b }, { p: [a[0], b[1]] }] }
+            api.setDraft([{ ...pathNode(n.layerId, [box], { strokeColor: '#4dabf7', strokeWidth: 1 / api.viewport.scale, fillColor: '#4dabf722' }), x: 0, y: 0, paths: [box] }])
+          },
+          up() {
+            api.setDraft(null)
+            if (Math.hypot(b[0] - a[0], b[1] - a[1]) * api.viewport.scale < 3) {
+              if (!e.shift) {
+                o.setPicks([])
+                o.switchTo(null)
+              }
+              return
+            }
+            const [x0, x1] = [Math.min(a[0], b[0]), Math.max(a[0], b[0])]
+            const [y0, y1] = [Math.min(a[1], b[1]), Math.max(a[1], b[1])]
+            const m0 = nodeMatrix(n)
+            const inside: PointPick[] = []
+            n.paths.forEach((s, sp) =>
+              s.anchors.forEach((an, i) => {
+                const [x, y] = applyMatrix(m0, an.p)
+                if (x >= x0 && x <= x1 && y >= y0 && y <= y1 && !keep.some((k) => same(k, { sp, i }))) inside.push({ sp, i })
+              }),
+            )
+            o.setPicks([...keep, ...inside])
+          },
+          cancel: () => api.setDraft(null),
+        }
       }
       const inv = invertMatrix(nodeMatrix(n))
       let base = n.paths
       let part: 'p' | 'in' | 'out' = hit.kind === 'segment' ? 'p' : hit.kind
       let pick: PointPick = { sp: hit.sp, i: hit.i }
+      if (hit.kind === 'p' && e.shift) {
+        // Shift-click adds or takes away one point.
+        o.setPicks(picks.some((p) => same(p, pick)) ? picks.filter((p) => !same(p, pick)) : [...picks, pick])
+        return
+      }
       if (hit.kind === 'segment') {
         base = insertAnchor(n.paths, hit.sp, hit.i, hit.t)
         pick = { sp: hit.sp, i: hit.i + 1 }
         part = 'p'
       } else if (e.clickCount === 2 && hit.kind === 'p') {
-        o.setPicked(pick)
+        o.setPicks([pick])
         api.update((s) => ({ ...s, nodes: s.nodes.map((x) => (x.id === n.id ? withPaths(n, toggleSmooth(n.paths, pick.sp, pick.i)) : x)) }))
         return
       }
-      o.setPicked(pick)
+      // Grabbing one of several picked points moves them all together.
+      const group = hit.kind === 'p' && picks.length > 1 && picks.some((p) => same(p, pick)) ? picks : null
+      o.setPicks(group ? [...picks.filter((p) => !same(p, pick)), pick] : [pick])
       const show = (paths: SubPath[]) => api.preview((s) => ({ ...s, nodes: s.nodes.map((x) => (x.id === n.id ? withPaths(n, paths) : x)) }))
       if (hit.kind === 'segment') show(base)
       let moved = hit.kind === 'segment'
@@ -432,7 +482,10 @@ export function pointsTool(o: {
           const q = applyMatrix(inv, w)
           if (!moved && Math.hypot(q[0] - start[0], q[1] - start[1]) * api.viewport.scale < 3) return
           moved = true
-          show(dragPart(base, pick.sp, pick.i, part, q, m.alt))
+          if (group && anchorAt) {
+            const d: XY = [q[0] - anchorAt[0], q[1] - anchorAt[1]]
+            show(movePoints(base, group, () => d))
+          } else show(dragPart(base, pick.sp, pick.i, part, q, m.alt))
         },
         up() {
           snap.end()

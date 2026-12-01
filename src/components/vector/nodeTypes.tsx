@@ -1,7 +1,8 @@
 import { Group, Path, Rect, Shape, Text } from 'react-konva'
 import { BUILTIN_NODE_TYPES, type NodeType, type RenderContext } from '@/shared/canvas'
-import { gradientGeometry, gradStops, nodeD, shadowOf, textFont, type PaintNode, type PathNode, type ShapeNode, type SymbolNode, type VectorNode, type VSymbol, type VTextNode } from './model'
-import { mapPaths } from './paths'
+import { clipOf, gradientGeometry, gradStops, nodeD, shadowOf, textFont, type PaintNode, type PathNode, type ShapeNode, type SymbolNode, type VectorNode, type VSymbol, type VTextNode } from './model'
+import { invertMatrix, mapPaths, nodeMatrix } from './paths'
+import { mul } from './repeat'
 import { strokeParts, strokeStyle } from './stroke'
 
 const path2d = new Map<string, Path2D>()
@@ -139,9 +140,23 @@ export function setSymbolLibrary(list: VSymbol[]) {
   symbolLib = new Map(list.map((x) => [x.id, x]))
 }
 
-function renderPart(n: VectorNode, ctx: RenderContext, depth: number): React.ReactNode {
+/**
+ * Put inside: the item draws only within its frame's outline; a frame draws nothing (it can still be clicked).
+ * shortcut: the outline is taken when the item redraws, so dragging a frame on its own shows the cut on release.
+ */
+function framed(n: VectorNode, body: React.ReactNode, find: (id: string) => VectorNode | undefined) {
+  if (n.mask) return <Group opacity={0}>{body}</Group>
+  const m = clipOf(n, find)
+  if (!m) return body
+  const path = new Path2D()
+  path.addPath(p2d(nodeD(m)), new DOMMatrix(mul(invertMatrix(nodeMatrix(n)), nodeMatrix(m))))
+  const rule = m.kind === 'vpath' && m.evenOdd ? 'evenodd' : 'nonzero'
+  return <Group clipFunc={() => [path, rule]}>{body}</Group>
+}
+
+function renderPart(n: VectorNode, ctx: RenderContext, depth: number, find: (id: string) => VectorNode | undefined): React.ReactNode {
   if (n.hidden) return null
-  const body = n.kind === 'vsymbol' ? (depth < 3 ? renderSymbol(n, ctx, depth + 1) : null) : n.kind === 'text' ? textType.render(n, ctx) : renderPaint(n)
+  const body = framed(n, n.kind === 'vsymbol' ? (depth < 3 ? renderSymbol(n, ctx, depth + 1) : null) : n.kind === 'text' ? textType.render(n, ctx) : renderPaint(n), find)
   return (
     <Group key={n.id} x={n.x} y={n.y} rotation={n.rotation ?? 0} scaleX={n.scaleX ?? 1} scaleY={n.scaleY ?? 1} listening={false}>
       {body}
@@ -157,7 +172,7 @@ function renderSymbol(n: SymbolNode, ctx: RenderContext, depth = 0) {
       {/* Grab the whole box, also between the pieces. */}
       <Rect width={n.width} height={n.height} fill="transparent" />
       <Group scaleX={n.width / (sym.width || 1)} scaleY={n.height / (sym.height || 1)} listening={false}>
-        {sym.nodes.map((p) => renderPart(p, ctx, depth))}
+        {sym.nodes.map((p) => renderPart(p, ctx, depth, (id) => sym.nodes.find((x) => x.id === id)))}
       </Group>
     </Group>
   )
@@ -170,4 +185,9 @@ const symbolType: NodeType<SymbolNode> = {
   resize: (n, sx, sy) => ({ ...n, width: Math.max(2, n.width * sx), height: Math.max(2, n.height * sy) }),
 }
 
-export const VECTOR_NODE_TYPES = { ...BUILTIN_NODE_TYPES, vshape: shapeType, vpath: pathType, text: textType, vsymbol: symbolType }
+/** Every type, drawn inside its frame when it was put inside one. */
+function withFrame<N extends VectorNode>(t: NodeType<N>): NodeType<N> {
+  return { ...t, render: (n, ctx) => framed(n, t.render(n, ctx), (id) => ctx.getNode(id) as VectorNode | undefined) }
+}
+
+export const VECTOR_NODE_TYPES = { ...BUILTIN_NODE_TYPES, vshape: withFrame(shapeType), vpath: withFrame(pathType), text: withFrame(textType), vsymbol: withFrame(symbolType) }

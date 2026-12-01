@@ -74,6 +74,17 @@ describe('toSvg', () => {
     expect(svg.match(/<path /g)).toHaveLength(2) // fill and outline of the one shown shape
   })
 
+  it('cuts items to their frame and leaves the frame out', () => {
+    const d = createVectorDoc()
+    const l = d.scene.layers[0].id
+    const frame = { ...makeShape(l, 'ellipse', 0, 0, 10, 10, { fillColor: '#ff0000' }), mask: true }
+    d.scene.nodes = [{ ...makeShape(l, 'rect', 0, 0, 20, 20, { fillColor: '#00ff00' }), clipId: frame.id }, frame]
+    const svg = toSvg(d)
+    expect(svg).toContain('<clipPath id="c0">')
+    expect(svg).toContain('clip-path="url(#c0)"')
+    expect(svg).not.toContain('#ff0000')
+  })
+
   it('leaves out hidden layers', () => {
     const d = createVectorDoc()
     d.scene.nodes = [makeShape(d.scene.layers[0].id, 'star', 0, 0, 10, 10)]
