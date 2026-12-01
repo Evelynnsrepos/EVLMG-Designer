@@ -36,6 +36,26 @@ export const SHORTCUT_GROUPS = [
     ],
   },
   {
+    name: 'Vector',
+    items: [
+      { id: 'vector.select', label: 'Select', keys: ['v'] },
+      { id: 'vector.shape', label: 'Shapes', keys: ['s'] },
+      { id: 'vector.line', label: 'Line', keys: ['l'] },
+      { id: 'vector.pen', label: 'Pen', keys: ['p'] },
+      { id: 'vector.pencil', label: 'Pencil', keys: ['n'] },
+      { id: 'vector.points', label: 'Edit points', keys: ['a'] },
+      { id: 'vector.builder', label: 'Shape builder', keys: ['m'] },
+      { id: 'vector.text', label: 'Text', keys: ['t'] },
+      { id: 'vector.hand', label: 'Hand (pan; or hold Space)', keys: ['h'] },
+      { id: 'vector.eyedropper', label: 'Eyedropper (take a look)', keys: ['i'] },
+      { id: 'vector.gradient', label: 'Gradient (drag where the colours run)', keys: ['g'] },
+      { id: 'vector.snap', label: 'Snapping on / off', keys: ['shift+s'] },
+      { id: 'vector.grid', label: 'Show the grid', keys: ['shift+g'] },
+      { id: 'vector.rulers', label: 'Show the rulers', keys: ['shift+r'] },
+      { id: 'vector.panel', label: 'Hide / show the side panel', keys: ['shift+p'] },
+    ],
+  },
+  {
     name: 'Level Layout',
     items: [
       { id: 'level.paint', label: 'Paint', keys: ['b'] },
