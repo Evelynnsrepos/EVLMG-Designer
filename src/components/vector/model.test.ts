@@ -67,11 +67,11 @@ describe('toSvg', () => {
     const svg = toSvg(d)
     expect(svg).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg" width="64" height="32" viewBox="0 0 64 32">/)
     expect(svg).toContain('<rect width="64" height="32" fill="#ffffff"/>')
-    expect(svg).toContain('fill="url(#g0)"')
-    expect(svg).toContain('filter="url(#s1)"')
+    expect(svg).toContain('fill="url(#g1)"')
+    expect(svg).toContain('filter="url(#s0)"')
     expect(svg).toContain('stroke-width="2"')
     expect(svg).toContain('A&lt;B')
-    expect(svg.match(/<path /g)).toHaveLength(1)
+    expect(svg.match(/<path /g)).toHaveLength(2) // fill and outline of the one shown shape
   })
 
   it('leaves out hidden layers', () => {

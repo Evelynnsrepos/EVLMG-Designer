@@ -8,24 +8,47 @@ import {
   AlignStartHorizontal,
   AlignStartVertical,
   AlignVerticalSpaceAround,
-  FlipHorizontal2,
+  ArrowLeftRight,
+  Blend,
   Brush,
+  ChevronDown,
+  ChevronUp,
   Combine,
+  Copy,
+  Download,
+  FileUp,
+  FlipHorizontal2,
   FlipVertical2,
   Frame,
+  Grid3x3,
   Group as GroupIcon,
+  Hand,
+  Keyboard,
+  Layers as LayersIcon,
+  LocateFixed,
   Magnet,
   MousePointer2,
+  PanelRightClose,
+  PanelRightOpen,
   PenTool,
+  PictureInPicture2,
+  Pipette,
+  Redo2,
+  Ruler as RulerIcon,
   Shapes,
+  Slash,
   Spline,
+  Trash2,
+  Type,
+  Undo2,
+  Ungroup,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { safeFileName, saveBinaryFile, saveTextFile } from '@/core/export'
 import { newId } from '@/core/model'
 import { readDocument } from '@/core/project'
 import type { PanelProps } from '@/core/registry'
-import { isShortcut } from '@/core/shortcuts'
+import { isShortcut, keysOf } from '@/core/shortcuts'
 import { useDocument, useProjectStore } from '@/core/state'
 import {
   addNodes,
@@ -40,22 +63,49 @@ import {
   useCanvasState,
   type CanvasApi,
   type CanvasTool,
-  type Point,
   type Rect,
   type Scene,
 } from '@/shared/canvas'
 import { LayersPanel } from '@/shared/moodboard/LayersPanel'
 import type { MoodNode } from '@/shared/moodboard/model'
 import '@/shared/moodboard/moodboard.css'
-import { confirmDialog } from '@/shared/dialogs'
+import { confirmDialog, promptDialog } from '@/shared/dialogs'
+import { keyHint } from '@/shared/hotkeyHints'
 import { useHotwheel, type HotAction } from '@/shared/hotwheel'
 import { systemFonts } from '@/shared/fontList'
-import { ColorPanel } from '@/shared/sketch/ColorPanel'
-import { anchorsOf, geomReady, loadGeom, offset, outline, type CombineMode } from './geom'
-import { createVectorDoc, geomOf, isPaint, LOOKS, makeShape, OUTLINE_DARK, PRESETS, shade, startFrom, toSvg, type Look, type PaintNode, type PathNode, type Preset, type ShapeNode, type VectorDoc, type VectorNode, type VTextNode } from './model'
-import { applyMatrix, mapPaths, nodeMatrix, pathD, removeAnchor, toggleSmooth } from './paths'
+import { FloatingPanel, useSpot } from '@/shared/sketch/FloatingPanel'
+import { Modal } from '@/shared/ui'
+import { anchorsOf, geomReady, loadGeom, offset, outline, combine, type CombineMode } from './geom'
+import {
+  createVectorDoc,
+  geomOf,
+  gradientGeometry,
+  gridSizeOf,
+  isPaint,
+  LOOKS,
+  makeShape,
+  OUTLINE_DARK,
+  PRESETS,
+  SNAP_DEFAULTS,
+  startFrom,
+  toSvg,
+  type GuideLine,
+  type Look,
+  type PaintNode,
+  type PathNode,
+  type Preset,
+  type ShapeNode,
+  type SnapKind,
+  type VectorDoc,
+  type VectorNode,
+  type VTextNode,
+} from './model'
+import { applyMatrix, mapPaths, nodeMatrix, pathD, removeAnchor, toggleSmooth, type XY } from './paths'
+import { buildTargets, snapMove, snapPoint, snapResize, type Guide, type SnapPrefs, type SnapTargets } from './snap'
+import { END_KINDS, endsOf, hasOpenLine, samplePath, strokeStyle, taperD, type DashKind, type EndKind, type LineCap, type LineJoin, type StrokeAlign, type Taper } from './stroke'
 import { importSvg } from './svgImport'
-import { combineNodes, lookOf, pathNode, penTool, pencilTool, pointsTool, shapeBuilderTool, vectorSelectTool, withPaths, type Guide, type PointPick } from './tools'
+import { combineNodes, expandGroups, eyedropperTool, gradientTool, lineTool, lookOf, pathNode, penTool, pencilTool, pointsTool, shapeBuilderTool, vectorSelectTool, withPaths, type PointPick, type Snapper } from './tools'
+import { ColourButton, CombineIcon, EndIcon, GradientEditor, MenuButton, NumBox, Ruler, Seg, ShapeIcon, Slider } from './ui'
 import { VECTOR_NODE_TYPES } from './nodeTypes'
 import { SHAPE_DEFAULTS, SHAPE_LABEL, SHAPE_SLIDERS, SHAPES, shapePath, type ShapeKind } from './shapes'
 import './vector.css'
@@ -66,41 +116,76 @@ import { SendMenu } from '@/shell/editor/SendMenu'
 const T = {
   start: 'What are you making?',
   startHint: 'Pick one to get the right size. You can change the size later.',
-  shapes: 'Add a shape',
   look: 'Look',
+  place: 'Place',
+  layers: 'Layers',
   looks: 'One-click looks',
   fill: 'Colour',
   gradient: 'Fade to a second colour',
   outline: 'Outline',
-  shadow: 'Shadow',
   opacity: 'See-through',
-  shape: 'Shape',
   corner: 'Rounded corners',
-  arrange: 'Place',
-  centre: 'Centre on the drawing',
   artboard: 'Drawing size',
   background: 'Background',
-  transparent: 'See-through background',
   preview: 'At game size',
-  exportTitle: 'Save as…',
+  exportTitle: 'Save as',
   png: 'Save PNG',
   svg: 'Save SVG',
   godot: 'Godot: all icons',
   godotHint: 'Every Vector drawing in this project on one sprite sheet, at the smallest size you ticked, with a .tres file for each icon (put the folder in res://icons/).',
-  nothing: 'Select a shape to change its look. Nothing selected: new shapes get these colours.',
+  nothing: 'Nothing selected: new shapes and lines get these settings.',
 }
 
 const PREVIEW_SIZES = [16, 32, 64, 128]
 const EXPORT_SIZES = [16, 24, 32, 48, 64, 128, 256, 512, 1024]
-const SWATCHES = ['#ffffff', '#ced4da', '#495057', OUTLINE_DARK, '#fa5252', '#e03170', '#be4bdb', '#7950f2', '#4c6ef5', '#4dabf7', '#15aabf', '#12b886', '#40c057', '#82c91e', '#fab005', '#fd7e14', '#b5835a']
+/** Screen pixels within which things snap. */
+const SNAP_PX = 6
 
-/** Small picture of a shape for the buttons, from the same path data as the canvas. */
-function ShapeIcon({ shapeId }: { shapeId: ShapeKind }) {
-  return (
-    <svg viewBox="-2 -2 28 28" width={22} height={22} aria-hidden>
-      <path d={shapePath({ shapeId, width: 24, height: 24, ...SHAPE_DEFAULTS[shapeId] })} fill="currentColor" fillRule="nonzero" />
-    </svg>
+const SNAP_ROWS: { id: SnapKind | 'pixels'; label: string; hint: string }[] = [
+  { id: 'objects', label: "Other things' edges and middles", hint: 'Line up with the shapes around it' },
+  { id: 'drawing', label: "The drawing's edges and middle", hint: 'Centre on the drawing, or touch its edges' },
+  { id: 'points', label: 'Points and corners', hint: 'Line ends and points stick to other points and corners' },
+  { id: 'outlines', label: 'Outlines', hint: 'Points can sit anywhere on another outline' },
+  { id: 'guides', label: 'Guides', hint: 'The lines you drag out of the rulers' },
+  { id: 'angles', label: 'Angles', hint: 'Lines, the pen and turning stick to angle steps (Shift always does)' },
+  { id: 'gaps', label: 'Same gaps', hint: 'Shows when the gaps on both sides are equal' },
+  { id: 'grid', label: 'Grid', hint: 'Positions stick to the grid' },
+  { id: 'pixels', label: 'Whole pixels (crisp)', hint: 'Keeps positions and sizes on whole pixels, so small icons stay sharp' },
+]
+
+const COMBINE: { mode: CombineMode; label: string; pro: string; hint: string }[] = [
+  { mode: 'unite', label: 'Join', pro: 'Union', hint: 'Melt the shapes into one' },
+  { mode: 'minus_front', label: 'Cut out', pro: 'Subtract', hint: 'The front shapes cut holes in the back one' },
+  { mode: 'intersect', label: 'Keep overlap', pro: 'Intersect', hint: 'Keep only where all of them overlap' },
+  { mode: 'exclude', label: 'Remove overlap', pro: 'Exclude', hint: 'Keep everything except where they overlap' },
+  { mode: 'divide', label: 'Split into pieces', pro: 'Divide', hint: 'Every overlap becomes its own piece' },
+]
+
+type Tab = 'look' | 'place' | 'layers'
+
+/** Per-person view choices (which tab, panels, rulers): kept in this browser, never in the file. */
+function remembered<V>(key: string, fallback: V): V {
+  try {
+    const v = localStorage.getItem(`vector.${key}`)
+    return v === null ? fallback : (JSON.parse(v) as V)
+  } catch {
+    return fallback
+  }
+}
+function useRemembered<V>(key: string, fallback: V): [V, (v: V) => void] {
+  const [v, setV] = useState<V>(() => remembered(key, fallback))
+  const set = useCallback(
+    (next: V) => {
+      setV(next)
+      try {
+        localStorage.setItem(`vector.${key}`, JSON.stringify(next))
+      } catch {
+        // Only a convenience.
+      }
+    },
+    [key],
   )
+  return [v, set]
 }
 
 function dataUrlBytes(url: string) {
@@ -144,143 +229,13 @@ function StartScreen({ onPick }: { onPick(p: Preset): void }) {
   )
 }
 
-function ColourButton({ value, onPick, label, allowNone }: { value: string | undefined; onPick(c: string | undefined): void; label: string; allowNone?: boolean }) {
-  const [r, setR] = useState<DOMRect | null>(null)
-  const open = !!r
-  const setOpen = (v: boolean) => setR(v && btn.current ? btn.current.getBoundingClientRect() : null)
-  const btn = useRef<HTMLButtonElement>(null)
-  const none = !value || value === 'transparent'
+/** A top-bar button (icon, plain name on hover, key in the corner in hotkey hint mode). */
+function ToolBtn({ icon, label, onClick, active, disabled, keyId, combo }: { icon: ReactNode; label: string; onClick(): void; active?: boolean; disabled?: boolean; keyId?: string; combo?: string }) {
+  const key = combo ?? (keyId ? keysOf(keyId)[0] : undefined)
   return (
-    <>
-      <button ref={btn} className={`vec-colour${none ? ' vec-colour-none' : ''}`} style={none ? undefined : { background: value }} title={label} aria-label={label} onClick={() => setOpen(!open)} />
-      {open && r && (
-        <>
-          <div className="menu-backdrop" onClick={() => setOpen(false)} />
-          <div className="custom-color-pop vec-colour-pop" style={{ left: Math.max(8, Math.min(r.left - 260, window.innerWidth - 300)), top: Math.min(r.bottom + 6, window.innerHeight - 420) }} onPointerDown={(e) => e.stopPropagation()}>
-            <div className="vec-swatches">
-              {allowNone && <button className="vec-colour vec-colour-none" title="None" aria-label="None" onClick={() => onPick(undefined)} />}
-              {SWATCHES.map((c) => (
-                <button key={c} className="vec-colour" style={{ background: c }} title={c} aria-label={c} onClick={() => onPick(c)} />
-              ))}
-            </div>
-            <ColorPanel color={none ? '#4dabf7' : value!} setColor={(c) => onPick(c)} swatches={[]} />
-          </div>
-        </>
-      )}
-    </>
-  )
-}
-
-function Slider({ label, value, min, max, step = 1, onChange, unit = '' }: { label: string; value: number; min: number; max: number; step?: number; onChange(v: number): void; unit?: string }) {
-  return (
-    <label className="vec-slider">
-      <span>
-        {label}
-        <em>
-          {Math.round(value * 100) / 100}
-          {unit}
-        </em>
-      </span>
-      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} />
-    </label>
-  )
-}
-
-/** Drag a box to draw the picked shape; Shift keeps it even (square, circle). A click places a default size. */
-function shapeTool(kind: ShapeKind, look: Look, artboard: { width: number; height: number }): CanvasTool<VectorNode> {
-  return {
-    id: 'shape',
-    label: 'Shape',
-    icon: Shapes,
-    shortcut: 'S',
-    cursor: 'crosshair',
-    pointerDown(e, api) {
-      if (e.button !== 0) return
-      const start = e.world
-      let moved = false
-      const box = (p: Point, even: boolean) => {
-        let end = p
-        if (even) {
-          const s = Math.max(Math.abs(p.x - start.x), Math.abs(p.y - start.y))
-          end = { x: start.x + Math.sign(p.x - start.x || 1) * s, y: start.y + Math.sign(p.y - start.y || 1) * s }
-        }
-        return rectFromPoints(start, end)
-      }
-      const make = (r: { x: number; y: number; width: number; height: number }) => makeShape(api.activeLayerId, kind, r.x, r.y, Math.max(2, r.width), Math.max(2, r.height), { ...look, name: SHAPE_LABEL[kind] })
-      return {
-        move(m) {
-          if (!moved && Math.hypot(m.screen.x - e.screen.x, m.screen.y - e.screen.y) < 4) return
-          moved = true
-          api.setDraft([make(box(m.world, m.shift))])
-        },
-        up(m) {
-          api.setDraft(null)
-          const s = Math.round(Math.min(artboard.width, artboard.height) * 0.4)
-          const node = make(moved ? box(m.world, m.shift) : { x: start.x - s / 2, y: start.y - s / 2, width: s, height: s })
-          api.update((sc) => addNodes(sc, [node]))
-          api.select([node.id])
-          api.setTool('select')
-        },
-        cancel: () => api.setDraft(null),
-      }
-    },
-  }
-}
-
-/** Copied items, shared by every Vector drawing in this window. */
-let clipboard: VectorNode[] = []
-
-const COMBINE: { mode: CombineMode; label: string; pro: string; hint: string }[] = [
-  { mode: 'unite', label: 'Join', pro: 'Union', hint: 'Melt the shapes into one' },
-  { mode: 'minus_front', label: 'Cut out', pro: 'Subtract', hint: 'The front shapes cut holes in the back one' },
-  { mode: 'intersect', label: 'Keep overlap', pro: 'Intersect', hint: 'Keep only where all of them overlap' },
-  { mode: 'exclude', label: 'Remove overlap', pro: 'Exclude', hint: 'Keep everything except where they overlap' },
-  { mode: 'divide', label: 'Split into pieces', pro: 'Divide', hint: 'Every overlap becomes its own piece' },
-]
-
-/** Tiny before/after pictures for the combine buttons: a square behind a circle. */
-function CombineIcon({ mode }: { mode: CombineMode }) {
-  const sq = 'M2 2H13V13H2Z'
-  const ci = 'M15 10A5 5 0 1 1 5 10A5 5 0 1 1 15 10Z'
-  const id = `vec-ci-${mode}`
-  return (
-    <svg viewBox="0 0 18 18" width={28} height={28} aria-hidden>
-      <defs>
-        <clipPath id={id}>
-          <path d={sq} />
-        </clipPath>
-      </defs>
-      {mode === 'unite' && <path d={`${sq} ${ci}`} fill="currentColor" />}
-      {mode === 'minus_front' && <path d={`${sq} ${ci}`} fill="currentColor" fillRule="evenodd" clipPath={`url(#${id})`} />}
-      {mode === 'intersect' && <path d={ci} fill="currentColor" clipPath={`url(#${id})`} />}
-      {mode === 'exclude' && <path d={`${sq} ${ci}`} fill="currentColor" fillRule="evenodd" />}
-      {mode === 'divide' && (
-        <>
-          <path d={`${sq} ${ci}`} fill="currentColor" fillRule="evenodd" opacity={0.6} />
-          <path d={ci} fill="currentColor" clipPath={`url(#${id})`} />
-        </>
-      )}
-      <path d={`${sq} ${ci}`} fill="none" stroke="currentColor" strokeWidth={0.6} opacity={0.5} />
-    </svg>
-  )
-}
-
-const round = (v: number) => Math.round(v * 100) / 100
-
-/** Number box that applies on Enter or when leaving it, so typing "1" on the way to "128" doesn't jump. */
-function NumBox({ label, value, onSet, title }: { label: string; value: number; onSet(v: number): void; title?: string }) {
-  const [text, setText] = useState<string | null>(null)
-  const apply = () => {
-    if (text === null) return
-    const v = Number(text)
-    setText(null)
-    if (Number.isFinite(v)) onSet(v)
-  }
-  return (
-    <label className="vec-numbox" title={title}>
-      {label}
-      <input className="input vec-num" inputMode="decimal" value={text ?? String(round(value))} onChange={(e) => setText(e.target.value)} onBlur={apply} onKeyDown={(e) => e.key === 'Enter' && apply()} />
-    </label>
+    <button className={`vec-tool${active ? ' is-active' : ''}`} title={key ? `${label} (${key.toUpperCase()})` : label} aria-label={label} aria-pressed={active} disabled={disabled} onClick={onClick} {...keyHint(key)}>
+      {icon}
+    </button>
   )
 }
 
@@ -310,6 +265,25 @@ function PointsOverlay({ node, picked, scale }: { node: PathNode; picked: PointP
   )
 }
 
+/** Copied items, shared by every Vector drawing in this window. */
+let clipboard: VectorNode[] = []
+
+/** Outline sample points of a shape for "snap to outlines" (browser path maths, only when that switch is on). */
+let probePath: SVGPathElement | null = null
+function outlineSamples(n: PaintNode): XY[] {
+  const m = nodeMatrix(n)
+  if (n.kind === 'vpath') return n.paths.flatMap((s) => samplePath(s, 8)).map((p) => applyMatrix(m, p))
+  probePath ??= document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  probePath.setAttribute('d', shapePath(n))
+  const len = probePath.getTotalLength?.() ?? 0
+  const out: XY[] = []
+  for (let i = 0; len && i < 96; i++) {
+    const q = probePath.getPointAtLength((len * i) / 96)
+    out.push(applyMatrix(m, [q.x, q.y]))
+  }
+  return out
+}
+
 export default function View({ documentId, active }: PanelProps) {
   const doc = useDocument<VectorDoc>('vector', documentId!, createVectorDoc)
   const title = useProjectStore((s) => s.meta?.documents.find((x) => x.id === documentId)?.title ?? 'Vector')
@@ -317,19 +291,31 @@ export default function View({ documentId, active }: PanelProps) {
   const apiRef = useRef<CanvasApi<VectorNode> | null>(null)
   const [kind, setKind] = useState<ShapeKind>('rect')
   const [newLook, setNewLook] = useState<Look>({ fillColor: '#4dabf7', strokeColor: OUTLINE_DARK, strokeWidth: 0 })
-  const [showLayers, setShowLayers] = useState(true)
   const [previews, setPreviews] = useState<string[]>([])
   const [sizes, setSizes] = useState<number[]>([64, 128])
   const [msg, setMsg] = useState<string | null>(null)
-  const [guides, setGuides] = useState<Guide[]>([])
+  const [snapUi, setSnapUi] = useState<{ guides: Guide[]; label?: string; at?: XY } | null>(null)
   const [editId, setEditId] = useState<string | null>(null)
   const [picked, setPicked] = useState<PointPick | null>(null)
   const [grow, setGrow] = useState(4)
   const [smooth, setSmooth] = useState(50)
   const [copiedLook, setCopiedLook] = useState<Look | null>(null)
+  const [menu, setMenu] = useState<string | null>(null)
+  const [dialog, setDialog] = useState<'drawing' | 'export' | null>(null)
+  const [pull, setPull] = useState<{ id: string | null; axis: 'x' | 'y'; at: number; out: boolean } | null>(null)
+  const [tab, setTab] = useRemembered<Tab>('tab', 'look')
+  const [sideOpen, setSideOpen] = useRemembered('side', true)
+  const [layersFloat, setLayersFloat] = useRemembered('layersFloat', false)
+  const [layersShown, setLayersShown] = useRemembered('layersShown', true)
+  const [rulers, setRulers] = useRemembered('rulers', true)
+  const [gridShown, setGridShown] = useRemembered('grid', false)
+  const [guidesShown, setGuidesShown] = useRemembered('guides', true)
+  const [previewOpen, setPreviewOpen] = useRemembered('preview', true)
+  const [layersSpot, setLayersSpot] = useSpot('vector.layersSpot', () => ({ x: Math.max(8, window.innerWidth - 330), y: 120 }))
   const lastTweak = useRef(0)
   const rootRef = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const boxRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => void loadGeom().catch(() => setMsg('The shape maths could not start, so combining shapes is off.')), [])
   useEffect(() => {
@@ -342,17 +328,19 @@ export default function View({ documentId, active }: PanelProps) {
   const artW = d?.artboard.width ?? 512
   const artH = d?.artboard.height ?? 512
   // Tools read the latest document and choices through refs, so they don't need rebuilding on every change.
-  const live = useRef({ d, newLook, editId, picked, smooth, selection: canvas.selection })
-  live.current = { d, newLook, editId, picked, smooth, selection: canvas.selection }
+  const live = useRef({ d, newLook, editId, picked, smooth, selection: canvas.selection, kind })
+  live.current = { d, newLook, editId, picked, smooth, selection: canvas.selection, kind }
 
   const snapOn = d?.snap !== false
   const crisp = d?.crisp ?? (d?.presetId !== 'logo' && d?.presetId !== 'app')
+  const snapTo = { ...SNAP_DEFAULTS, ...d?.snapTo }
+  const prefs: SnapPrefs = { on: snapOn, ...snapTo, pixels: crisp, angleStep: d?.angleStep ?? 15, gridSize: d ? gridSizeOf(d) : 16 }
+  const prefsRef = useRef(prefs)
+  prefsRef.current = prefs
   const crispRef = useRef(crisp)
   crispRef.current = crisp
-  const snapRef = useRef(snapOn)
-  snapRef.current = snapOn
 
-  /** Changes the document; `step` false merges it into the last undo step (quick slider moves). */
+  /** Changes the document; quick slider moves merge into the last undo step. */
   const update = (fn: (x: VectorDoc) => VectorDoc) => doc.update(fn)
   const tweak = (fn: (x: VectorDoc) => VectorDoc) => {
     // oxlint-disable-next-line react/purity -- runs on input events, not while rendering
@@ -360,6 +348,52 @@ export default function View({ documentId, active }: PanelProps) {
     doc.update(fn, { undoable: now - lastTweak.current > 800 })
     lastTweak.current = now
   }
+
+  /** Snap targets for one drag: built once, so moving the pointer stays fast with many shapes. */
+  const targetsFor = (api: CanvasApi<VectorNode>, exclude: string[]): SnapTargets | null => {
+    const cur = live.current.d
+    if (!cur) return null
+    const p = prefsRef.current
+    const ex = new Set(expandGroups(cur.scene, exclude))
+    const hiddenLayers = new Set(cur.scene.layers.filter((l) => l.hidden).map((l) => l.id))
+    const others = cur.scene.nodes
+      .filter((n) => !ex.has(n.id) && !n.hidden && !hiddenLayers.has(n.layerId))
+      .map((n) => {
+        const box = api.getWorldBounds(n.id)
+        if (!box) return null
+        const m = nodeMatrix(n)
+        return {
+          box,
+          points: p.points && n.kind === 'vpath' ? n.paths.flatMap((s) => s.anchors.map((a) => applyMatrix(m, a.p))) : undefined,
+          outline: p.outlines && isPaint(n) ? outlineSamples(n) : undefined,
+        }
+      })
+      .filter((x): x is NonNullable<typeof x> => !!x)
+    return buildTargets({ prefs: p, artboard: cur.artboard, others, guides: cur.guides ?? [], tol: SNAP_PX / api.viewport.scale })
+  }
+
+  const snapper: Snapper = (api, exclude) => {
+    const t = targetsFor(api, exclude)
+    const tol = SNAP_PX / api.viewport.scale
+    return {
+      point(p, o) {
+        if (!t || o?.mod) return setSnapUi(null), p
+        const r = snapPoint(t, p, tol, o)
+        setSnapUi(r.guides.length || r.label ? { guides: r.guides, label: r.label, at: r.p } : null)
+        return r.p
+      },
+      move(box, dx, dy, mod) {
+        if (!t || mod) return setSnapUi(null), { dx, dy }
+        const r = snapMove(t, box, dx, dy, tol)
+        setSnapUi(r.guides.length || r.label ? { guides: r.guides, label: r.label, at: [box.x + r.dx, box.y + r.dy] } : null)
+        return r
+      },
+      end: () => setSnapUi(null),
+    }
+  }
+  const snapperRef = useRef(snapper)
+  snapperRef.current = snapper
+  const snapVia: Snapper = (api, ex) => snapperRef.current(api, ex)
 
   /** Turns a live shape into points (one undo step) and starts editing it; null leaves point editing. */
   const editPoints = (id: string | null) => {
@@ -386,6 +420,14 @@ export default function View({ documentId, active }: PanelProps) {
     canvas.setToolId('points')
   }
 
+  /** Eyedropper: the clicked look goes to the selection (one undo step) and to new shapes. */
+  const takeLook = (look: Look) => {
+    setNewLook((l) => ({ ...l, ...look }))
+    const ids = live.current.selection
+    if (ids.length) update((x) => ({ ...x, scene: updateNodes(x.scene, ids, (n) => (isPaint(n) ? ({ ...n, ...look } as VectorNode) : n.kind === 'text' && look.fillColor ? { ...n, textColor: look.fillColor } : n)) }))
+    setMsg('Look taken. New shapes get it too.')
+  }
+
   const tools = useMemo<CanvasTool<VectorNode>[]>(() => {
     const layer = () => apiRef.current?.activeLayerId ?? ''
     const lookNow = () => live.current.newLook
@@ -394,14 +436,11 @@ export default function View({ documentId, active }: PanelProps) {
       canvas.setToolId('select')
     }
     return [
-      vectorSelectTool({
-        snap: () => ({ on: snapRef.current, grid: crispRef.current ? 1 : 0, artboard: { x: 0, y: 0, width: live.current.d?.artboard.width ?? 0, height: live.current.d?.artboard.height ?? 0 } }),
-        onGuides: setGuides,
-        onEditPoints: (id) => editPoints(id),
-      }),
-      handTool,
-      shapeTool(kind, newLook, { width: artW, height: artH }),
-      penTool({ look: lookNow, layer, done }),
+      vectorSelectTool({ snapper: snapVia, onEditPoints: (id) => editPoints(id) }),
+      { ...handTool, keyId: 'vector.hand' },
+      shapeTool(snapVia),
+      lineTool({ look: lookNow, layer, done, snapper: snapVia }),
+      penTool({ look: lookNow, layer, done, snapper: snapVia }),
       pencilTool({ look: lookNow, layer, smooth: () => live.current.smooth, done }),
       pointsTool({
         editing: () => {
@@ -411,6 +450,7 @@ export default function View({ documentId, active }: PanelProps) {
         picked: () => live.current.picked,
         setPicked,
         switchTo: (id) => editPoints(id),
+        snapper: snapVia,
       }),
       shapeBuilderTool({
         shapes: (api) => {
@@ -420,11 +460,72 @@ export default function View({ documentId, active }: PanelProps) {
         },
         onError: setMsg,
       }),
-      textTool({ defaults: () => ({ textColor: live.current.newLook.fillColor ?? OUTLINE_DARK }) }),
+      { ...textTool({ defaults: () => ({ textColor: live.current.newLook.fillColor ?? OUTLINE_DARK }) }), keyId: 'vector.text' },
+      eyedropperTool({ take: (l) => takeLook(l) }),
+      gradientTool({
+        pick: (_api, id) => {
+          const nodes = live.current.d?.scene.nodes ?? []
+          const hit = nodes.find((x) => x.id === id)
+          if (isPaint(hit)) return hit
+          const ids = live.current.selection
+          const one = ids.length === 1 ? nodes.find((x) => x.id === ids[0]) : undefined
+          if (isPaint(one)) return one
+          setMsg('Drag across a shape to give it a gradient.')
+          return null
+        },
+        snapper: snapVia,
+      }),
     ]
-    // editPoints only uses refs and stable setters.
+    // Everything is read through refs and stable setters.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, newLook, artW, artH])
+  }, [])
+
+  /** Drag a box to draw the picked shape; Shift keeps it even (square, circle). A click places a default size. */
+  function shapeTool(snap: Snapper): CanvasTool<VectorNode> {
+    return {
+      id: 'shape',
+      label: 'Shapes (S): drag to draw, click to place one; Shift keeps it even',
+      icon: Shapes,
+      shortcut: 'S',
+      keyId: 'vector.shape',
+      cursor: 'crosshair',
+      pointerDown(e, api) {
+        if (e.button !== 0) return
+        const k = live.current.kind
+        const s = snap(api, [])
+        const start = s.point([e.world.x, e.world.y], { mod: e.mod })
+        let moved = false
+        const box = (p: XY, even: boolean) => {
+          let end = p
+          if (even) {
+            const size = Math.max(Math.abs(p[0] - start[0]), Math.abs(p[1] - start[1]))
+            end = [start[0] + Math.sign(p[0] - start[0] || 1) * size, start[1] + Math.sign(p[1] - start[1] || 1) * size]
+          }
+          return rectFromPoints({ x: start[0], y: start[1] }, { x: end[0], y: end[1] })
+        }
+        const make = (r: Rect) => makeShape(api.activeLayerId, k, r.x, r.y, Math.max(2, r.width), Math.max(2, r.height), { ...live.current.newLook, name: SHAPE_LABEL[k] })
+        return {
+          move(m) {
+            if (!moved && Math.hypot(m.screen.x - e.screen.x, m.screen.y - e.screen.y) < 4) return
+            moved = true
+            api.setDraft([make(box(s.point([m.world.x, m.world.y], { mod: m.mod }), m.shift))])
+          },
+          up(m) {
+            api.setDraft(null)
+            s.end()
+            const art = live.current.d?.artboard ?? { width: 512, height: 512 }
+            const size = Math.round(Math.min(art.width, art.height) * 0.4)
+            const h = k === 'arrow' ? Math.round(size * 0.6) : size
+            const node = make(moved ? box(s.point([m.world.x, m.world.y], { mod: m.mod }), m.shift) : { x: start[0] - size / 2, y: start[1] - h / 2, width: size, height: h })
+            api.update((sc) => addNodes(sc, [node]))
+            api.select([node.id])
+            api.setTool('select')
+          },
+          cancel: () => (api.setDraft(null), s.end()),
+        }
+      },
+    }
+  }
 
   // Pressing A (or picking Edit points) with one shape selected starts editing that shape.
   useEffect(() => {
@@ -446,7 +547,6 @@ export default function View({ documentId, active }: PanelProps) {
   }, [canvas.toolId, editId])
 
   // Open zoomed so the drawing fills the view (icons are small, so this zooms in up to 8×).
-  const boxRef = useRef<HTMLDivElement>(null)
   const setViewport = canvas.setViewport
   const fitArt = useCallback(() => {
     const el = boxRef.current
@@ -459,23 +559,28 @@ export default function View({ documentId, active }: PanelProps) {
     return () => cancelAnimationFrame(raf)
   }, [started, fitArt])
 
-  // Game-size preview: real small renders, so blur and lost details show up honestly.
+  // Game-size preview: real small renders, so blur and lost details show up honestly. Waits until changes stop.
   const scene = d?.scene
   const art = d?.artboard
   useEffect(() => {
-    if (!scene || !art) return
+    if (!scene || !art || !previewOpen) return
     const t = setTimeout(() => {
       const api = apiRef.current
       if (!api) return
       const long = Math.max(art.width, art.height)
       setPreviews(PREVIEW_SIZES.map((s) => api.exportPng({ area: { x: 0, y: 0, width: art.width, height: art.height }, padding: 0, pixelRatio: s / long, background: art.bgColor ?? 'transparent' }) ?? ''))
-    }, 200)
+    }, 250)
     return () => clearTimeout(t)
-  }, [scene, art])
+  }, [scene, art, previewOpen])
+  // A finished resize or turn clears the snap lines.
+  useEffect(() => setSnapUi(null), [scene])
 
-  // QuickSelect (hold Q): the ring is filled from the current render below, so it always matches the selection.
-  const wheel = useRef<{ actions: HotAction[]; size?: { label: string; smaller(): void; bigger(): void } }>({ actions: [] })
-  useHotwheel(() => wheel.current.actions, true, { label: 'Outline width', smaller: () => wheel.current.size?.smaller(), bigger: () => wheel.current.size?.bigger() })
+  // QuickSelect (hold Q): every Vector action; pick and order the ring in this tool's shortcuts window.
+  const wheel = useRef<{ actions: HotAction[]; size?: { label: string; smaller(): void; bigger(): void }; sliders: () => import('@/shared/hotwheel').HotSlider[] }>({ actions: [], sliders: () => [] })
+  useHotwheel(() => wheel.current.actions, false, { label: 'Outline width', smaller: () => wheel.current.size?.smaller(), bigger: () => wheel.current.size?.bigger() }, () => wheel.current.sliders())
+
+  // Resize snapping: targets are kept for the drag (rebuilt when the selection changes or after a pause).
+  const resizeTargets = useRef<{ t: SnapTargets; at: number; key: string } | null>(null)
 
   if (!d) return null
 
@@ -490,6 +595,7 @@ export default function View({ documentId, active }: PanelProps) {
   const texts = sel.filter((n): n is VTextNode => n.kind === 'text')
   const editing = editId ? d.scene.nodes.find((n): n is PathNode => n.id === editId && n.kind === 'vpath') : undefined
   const lookNow: Look = first ? (isPaint(first) ? first : { fillColor: first.textColor }) : newLook
+  const tool = canvas.toolId
 
   const setScene = (fn: (s: Scene<VectorNode>) => Scene<VectorNode>) => update((x) => ({ ...x, scene: fn(x.scene) }))
 
@@ -534,22 +640,49 @@ export default function View({ documentId, active }: PanelProps) {
   const growShrink = (amount: number) =>
     tryGeom(() => {
       const made = paints.map((n) => {
-        const r = offset(geomOf(n), amount, !n.strokeSharp)
+        const r = offset(geomOf(n), amount, strokeStyle(n).join === 'round')
         if (!r?.paths.length) throw new Error('Shrunk too far: nothing is left of the shape.')
         return { old: n.id, node: { ...pathNode(n.layerId, r.paths, { ...lookOf(n), name: n.name }), id: n.id } }
       })
       setScene((s) => ({ ...s, nodes: s.nodes.map((x) => made.find((m) => m.old === x.id)?.node ?? x) }))
     })
 
+  /** The outline as a fillable shape: with its line ends, thinner-towards shape and inside/outside placement. */
+  const outlineShape = (n: PaintNode) => {
+    const st = strokeStyle(n)
+    const m = nodeMatrix(n)
+    const g = geomOf(n)
+    const parts: { d: string; m: number[] }[] = []
+    const open = n.kind === 'vpath' && hasOpenLine(n.paths)
+    if (st.taper !== 'none' && n.kind === 'vpath' && open) {
+      parts.push({ d: taperD(n.paths, st.width, st.taper), m })
+      const closed = n.paths.filter((p) => p.closed)
+      if (closed.length) parts.push(...(outline({ d: pathD(closed), m }, st.width, st.join === 'round')?.paths.length ? [{ d: pathD(outline({ d: pathD(closed), m }, st.width, st.join === 'round')!.paths), m: [1, 0, 0, 1, 0, 0] }] : []))
+    } else if (st.align !== 'middle' && !open) {
+      const wide = outline(g, st.width * 2, st.join === 'round')
+      if (wide?.paths.length) {
+        const cut = combine(st.align === 'inside' ? 'intersect' : 'minus_front', [{ d: pathD(wide.paths) }, g])
+        for (const c of cut) parts.push({ d: pathD(c.paths), m: [1, 0, 0, 1, 0, 0] })
+      }
+    } else {
+      const r = outline(g, st.width, st.join === 'round')
+      if (r?.paths.length) parts.push({ d: pathD(r.paths), m: [1, 0, 0, 1, 0, 0] })
+    }
+    if (n.kind === 'vpath') for (const e of endsOf(n.paths, n)) parts.push(e.filled ? { d: e.d, m } : { d: pathD(outline({ d: e.d, m }, e.line ?? st.width, true)?.paths ?? []), m: [1, 0, 0, 1, 0, 0] })
+    const usable = parts.filter((p) => p.d.trim())
+    if (!usable.length) return null
+    return usable.length === 1 && usable[0].m.join() === '1,0,0,1,0,0' ? anchorsOf(usable[0]) : combine('unite', usable)[0]
+  }
+
   const outlineToShape = () =>
     tryGeom(() => {
       const withLine = paints.filter((n) => n.strokeWidth && n.strokeColor)
       if (!withLine.length) throw new Error('The selected shapes have no outline.')
       const made: VectorNode[] = []
+      const shapes = withLine.map((n) => ({ n, r: outlineShape(n) }))
       setScene((s) => {
         let nodes = [...s.nodes]
-        for (const n of withLine) {
-          const r = outline(geomOf(n), n.strokeWidth!, !n.strokeSharp)
+        for (const { n, r } of shapes) {
           if (!r?.paths.length) continue
           const line = pathNode(n.layerId, r.paths, { fillColor: n.strokeColor, opacity: n.opacity, name: `${n.name ?? 'Shape'} outline` })
           const at = nodes.findIndex((x) => x.id === n.id)
@@ -563,28 +696,10 @@ export default function View({ documentId, active }: PanelProps) {
       canvas.setSelection(made.map((n) => n.id))
     })
 
-  const addShape = (k: ShapeKind) => {
+  const pickShape = (k: ShapeKind) => {
     setKind(k)
-    const s = Math.round(Math.min(d.artboard.width, d.artboard.height) * 0.5)
-    const h = k === 'arrow' ? Math.round(s * 0.6) : s
-    const node = makeShape(activeLayerId, k, (d.artboard.width - s) / 2, (d.artboard.height - h) / 2, s, h, { ...newLook, name: SHAPE_LABEL[k] })
-    setScene((sc) => addNodes(sc, [node]))
-    canvas.setSelection([node.id])
-    canvas.setToolId('select')
-  }
-
-  const addLine = () => {
-    const w = d.artboard.width
-    const h = d.artboard.height
-    const n = pathNode(activeLayerId, [{ anchors: [{ p: [w * 0.25, h / 2] }, { p: [w * 0.75, h / 2] }], closed: false }], {
-      ...newLook,
-      fillColor: 'transparent',
-      strokeColor: newLook.strokeWidth ? newLook.strokeColor : (newLook.fillColor ?? OUTLINE_DARK),
-      strokeWidth: newLook.strokeWidth || Math.max(2, Math.round(Math.min(w, h) * 0.04)),
-      name: 'Line',
-    })
-    setScene((sc) => addNodes(sc, [n]))
-    canvas.setSelection([n.id])
+    canvas.setToolId('shape')
+    setMenu(null)
   }
 
   // ---------- place ----------
@@ -593,19 +708,18 @@ export default function View({ documentId, active }: PanelProps) {
     const api = apiRef.current
     return api ? sel.map((n) => ({ n, b: api.getWorldBounds(n.id) })).filter((x): x is { n: VectorNode; b: Rect } => !!x.b) : []
   }
+  const unionBox = (bs: Rect[]): Rect | null => {
+    if (!bs.length) return null
+    const x0 = Math.min(...bs.map((b) => b.x))
+    const y0 = Math.min(...bs.map((b) => b.y))
+    return { x: x0, y: y0, width: Math.max(...bs.map((b) => b.x + b.width)) - x0, height: Math.max(...bs.map((b) => b.y + b.height)) - y0 }
+  }
 
   const align = (how: 'left' | 'hcentre' | 'right' | 'top' | 'vcentre' | 'bottom') => {
     const bs = boxes()
     if (!bs.length) return
     // One item lines up with the drawing, several with each other.
-    const ref: Rect =
-      bs.length === 1
-        ? { x: 0, y: 0, width: d.artboard.width, height: d.artboard.height }
-        : (() => {
-            const x0 = Math.min(...bs.map((x) => x.b.x))
-            const y0 = Math.min(...bs.map((x) => x.b.y))
-            return { x: x0, y: y0, width: Math.max(...bs.map((x) => x.b.x + x.b.width)) - x0, height: Math.max(...bs.map((x) => x.b.y + x.b.height)) - y0 }
-          })()
+    const ref: Rect = bs.length === 1 ? { x: 0, y: 0, width: d.artboard.width, height: d.artboard.height } : unionBox(bs.map((x) => x.b))!
     const shift = new Map(
       bs.map(({ n, b }) => {
         const dx = how === 'left' ? ref.x - b.x : how === 'hcentre' ? ref.x + ref.width / 2 - (b.x + b.width / 2) : how === 'right' ? ref.x + ref.width - (b.x + b.width) : 0
@@ -667,6 +781,10 @@ export default function View({ documentId, active }: PanelProps) {
   }
   const ungroup = () => setScene((s) => updateNodes(s, selIds, (n) => ({ ...n, groupId: undefined })))
   const grouped = sel.some((n) => n.groupId)
+  const remove = () => {
+    setScene((s) => deleteNodes(s, selIds))
+    canvas.setSelection([])
+  }
 
   const copy = () => {
     if (sel.length) clipboard = structuredClone(sel)
@@ -680,21 +798,117 @@ export default function View({ documentId, active }: PanelProps) {
     canvas.setSelection(made.map((n) => n.id))
   }
 
+  // ---------- snapping, grid, guides ----------
+
+  const setSnapKind = (k: SnapKind | 'pixels', on: boolean) => {
+    if (k === 'pixels') update((x) => ({ ...x, crisp: on }))
+    else update((x) => ({ ...x, snapTo: { ...x.snapTo, [k]: on } }))
+    if (k === 'grid' && on) setGridShown(true)
+  }
+  const toggleSnap = () => update((x) => ({ ...x, snap: !snapOn }))
+
+  /** Drag a guide out of a ruler (new) or move an existing one; dropped back on a ruler, it goes away. */
+  const startGuide = (e: React.PointerEvent, axis: 'x' | 'y', id: string | null) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    e.stopPropagation()
+    const box = boxRef.current?.getBoundingClientRect()
+    if (!box) return
+    const toWorld = (ev: PointerEvent | React.PointerEvent) => {
+      const v = canvas.viewport
+      return axis === 'x' ? (ev.clientX - box.left - v.x) / v.scale : (ev.clientY - box.top - v.y) / v.scale
+    }
+    const outside = (ev: PointerEvent | React.PointerEvent) => (axis === 'x' ? ev.clientX < box.left : ev.clientY < box.top)
+    const tidy = (v: number) => {
+      const p = prefsRef.current
+      return p.on && p.grid ? Math.round(v / p.gridSize) * p.gridSize : crispRef.current ? Math.round(v) : Math.round(v * 100) / 100
+    }
+    setPull({ id, axis, at: tidy(toWorld(e)), out: id === null })
+    const move = (ev: PointerEvent) => setPull({ id, axis, at: tidy(toWorld(ev)), out: outside(ev) })
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      setPull(null)
+      const at = tidy(toWorld(ev))
+      const gone = outside(ev)
+      if (id === null && !gone) update((x) => ({ ...x, guides: [...(x.guides ?? []), { id: newId(), axis, at }] }))
+      else if (id !== null && gone) update((x) => ({ ...x, guides: (x.guides ?? []).filter((g) => g.id !== id) }))
+      else if (id !== null) update((x) => ({ ...x, guides: (x.guides ?? []).map((g) => (g.id === id ? { ...g, at } : g)) }))
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+  const typeGuide = async (g: GuideLine) => {
+    const v = await promptDialog(g.axis === 'x' ? 'Guide: distance from the left edge (px)' : 'Guide: distance from the top edge (px)', String(g.at))
+    if (v === null || !Number.isFinite(Number(v))) return
+    update((x) => ({ ...x, guides: (x.guides ?? []).map((q) => (q.id === g.id ? { ...q, at: Number(v) } : q)) }))
+  }
+
+  /** Resize with the handles: the dragged edges stick like moving does (unturned items only). */
+  const resizeBox = (oldB: { x: number; y: number; width: number; height: number; rotation: number }, next: { x: number; y: number; width: number; height: number; rotation: number }) => {
+    const api = apiRef.current
+    if (!api || !snapOn || Math.abs(next.rotation) > 0.01) return next
+    const v = canvas.viewport
+    const toW = (b: typeof next): Rect => ({ x: (b.x - v.x) / v.scale, y: (b.y - v.y) / v.scale, width: b.width / v.scale, height: b.height / v.scale })
+    const key = selIds.join()
+    const now = performance.now()
+    let t = resizeTargets.current
+    if (!t || t.key !== key || now - t.at > 700) {
+      const built = targetsFor(api, selIds)
+      if (!built) return next
+      t = { t: built, at: now, key }
+    }
+    t.at = now
+    resizeTargets.current = t
+    const r = snapResize(t.t, toW(oldB), toW(next), SNAP_PX / v.scale)
+    setSnapUi(r.guides.length ? { guides: r.guides, label: r.label, at: [r.box.x + r.box.width, r.box.y + r.box.height] } : null)
+    return { x: r.box.x * v.scale + v.x, y: r.box.y * v.scale + v.y, width: r.box.width * v.scale, height: r.box.height * v.scale, rotation: next.rotation }
+  }
+  const step = prefs.angleStep > 0 ? prefs.angleStep : 15
+  const rotationSnaps = snapOn && prefs.angles ? Array.from({ length: Math.floor(360 / step) }, (_, i) => i * step) : undefined
+
+  // ---------- view ----------
+
+  const openShortcuts = () => rootRef.current?.closest('.panel')?.querySelector<HTMLButtonElement>('.panel-header [aria-label="Shortcuts"]')?.click()
+  const showLayers = () => {
+    setLayersShown(true)
+    if (!layersFloat) {
+      setSideOpen(true)
+      setTab('layers')
+    }
+  }
+
   const stroke = (dw: number) => patch((n) => ({ strokeWidth: Math.max(0, Math.min(maxStroke, (n.strokeWidth ?? 0) + dw)), strokeColor: n.strokeColor ?? OUTLINE_DARK }))
+  const maxStroke = Math.max(4, Math.round(Math.min(d.artboard.width, d.artboard.height) / 8))
+  const toolAction = (id: string, label: string, icon: HotAction['icon']): HotAction => ({ id: `vec-${id}`, label, icon, on: tool === id, run: () => (id === 'points' && paints.length === 1 ? editPoints(paints[0].id) : canvas.setToolId(id)) })
   wheel.current = {
     actions: [
-      { id: 'vec-select', label: 'Select', icon: MousePointer2, on: canvas.toolId === 'select', run: () => canvas.setToolId('select') },
-      { id: 'vec-shape', label: `Draw a ${SHAPE_LABEL[kind].toLowerCase()}`, icon: Shapes, on: canvas.toolId === 'shape', run: () => canvas.setToolId('shape') },
-      { id: 'vec-pen', label: 'Pen', icon: PenTool, on: canvas.toolId === 'pen', run: () => canvas.setToolId('pen') },
-      { id: 'vec-pencil', label: 'Pencil', icon: Brush, on: canvas.toolId === 'pencil', run: () => canvas.setToolId('pencil') },
-      { id: 'vec-points', label: 'Edit points', icon: Spline, on: canvas.toolId === 'points', run: () => (paints.length === 1 ? editPoints(paints[0].id) : canvas.setToolId('points')) },
-      { id: 'vec-builder', label: 'Shape builder', icon: Combine, on: canvas.toolId === 'builder', run: () => canvas.setToolId('builder') },
+      toolAction('select', 'Select', MousePointer2),
+      toolAction('shape', `Draw a ${SHAPE_LABEL[kind].toLowerCase()}`, Shapes),
+      toolAction('line', 'Line', Slash),
+      toolAction('pen', 'Pen', PenTool),
+      toolAction('points', 'Edit points', Spline),
       { id: 'vec-combine', label: 'Combine', halves: [{ label: 'Join', run: () => doCombine('unite') }, { label: 'Cut out', run: () => doCombine('minus_front') }] },
-      { id: 'vec-group', label: grouped ? 'Ungroup' : 'Group', icon: GroupIcon, on: grouped, run: () => (grouped ? ungroup() : group()) },
+      { id: 'vec-snap', label: 'Snapping', icon: Magnet, on: snapOn, run: toggleSnap },
       { id: 'vec-copy', label: 'Copy and paste', halves: [{ label: 'Copy', run: copy }, { label: 'Paste', run: paste }] },
-      { id: 'vec-snap', label: 'Snap while moving', icon: Magnet, on: snapOn, run: () => update((x) => ({ ...x, snap: !snapOn })) },
+      { id: 'vec-group', label: grouped ? 'Ungroup' : 'Group', icon: GroupIcon, on: grouped, run: () => (grouped ? ungroup() : group()) },
+      toolAction('eyedropper', 'Eyedropper', Pipette),
+      toolAction('gradient', 'Gradient', Blend),
+      toolAction('pencil', 'Pencil', Brush),
+      toolAction('builder', 'Shape builder', Combine),
+      toolAction('text', 'Text', Type),
+      { id: 'vec-mirror', label: 'Mirror', halves: [{ label: 'Left to right', run: () => flip('x') }, { label: 'Top to bottom', run: () => flip('y') }] },
+      { id: 'vec-grid', label: 'Show the grid', icon: Grid3x3, on: gridShown, run: () => setGridShown(!gridShown) },
+      { id: 'vec-rulers', label: 'Show the rulers', icon: RulerIcon, on: rulers, run: () => setRulers(!rulers) },
+      { id: 'vec-panel', label: 'Side panel', icon: PanelRightOpen, on: sideOpen, run: () => setSideOpen(!sideOpen) },
+      { id: 'vec-fit', label: 'Fit the drawing in the view', icon: Frame, run: fitArt },
+      { id: 'vec-save', label: 'Save as…', icon: Download, run: () => setDialog('export') },
     ],
     size: { label: 'Outline width', smaller: () => stroke(-1), bigger: () => stroke(1) },
+    sliders: () => [
+      { id: 'stroke', label: 'Outline width', min: 0, max: maxStroke, get: () => lookNow.strokeWidth ?? 0, set: (v) => patch((n) => ({ strokeWidth: Math.round(v * 2) / 2, strokeColor: n.strokeColor ?? OUTLINE_DARK })), format: (v) => `${Math.round(v * 2) / 2} px` },
+      { id: 'opacity', label: T.opacity, min: 0, max: 0.9, get: () => 1 - (lookNow.opacity ?? 1), set: (v) => patch(() => ({ opacity: 1 - Math.round(v * 100) / 100 })), format: (v) => `${Math.round(v * 100)}%` },
+    ],
   }
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -709,7 +923,11 @@ export default function View({ documentId, active }: PanelProps) {
     if (t.closest('input, textarea, select, [contenteditable="true"]')) return
     const mod = e.ctrlKey || e.metaKey
     const k = e.key.toLowerCase()
-    if (mod && k === 'c') copy()
+    if (isShortcut(e, 'vector.snap')) toggleSnap()
+    else if (isShortcut(e, 'vector.grid')) setGridShown(!gridShown)
+    else if (isShortcut(e, 'vector.rulers')) setRulers(!rulers)
+    else if (isShortcut(e, 'vector.panel')) setSideOpen(!sideOpen)
+    else if (mod && k === 'c') copy()
     else if (mod && k === 'x') {
       copy()
       setScene((s) => deleteNodes(s, selIds))
@@ -737,6 +955,7 @@ export default function View({ documentId, active }: PanelProps) {
 
   const backToStart = async () => {
     if (d.scene.nodes.length && !(await confirmDialog({ title: 'Start over?', message: 'This removes everything in this drawing. You can undo it.', confirmLabel: 'Start over', danger: true }))) return
+    setDialog(null)
     update((x) => ({ ...createVectorDoc(), scene: { ...x.scene, nodes: [] }, presetId: null }))
   }
 
@@ -809,23 +1028,94 @@ export default function View({ documentId, active }: PanelProps) {
 
   const setArt = (p: Partial<VectorDoc['artboard']>) => tweak((x) => ({ ...x, artboard: { ...x.artboard, ...p } }))
 
+  const v = canvas.viewport
+  const s = v.scale
+  const gs = gridSizeOf(d)
+  const guides = d.guides ?? []
+
   const overlay = (api: CanvasApi<VectorNode>, shown: Scene<VectorNode>) => {
-    const s = canvas.viewport.scale
     const ed = editId ? shown.nodes.find((n): n is PathNode => n.id === editId && n.kind === 'vpath') : undefined
+    const lines = snapUi?.guides ?? []
     return (
       <>
         <div className="vec-artboard" style={{ width: d.artboard.width, height: d.artboard.height, boxShadow: `0 0 0 ${1.5 / s}px var(--accent)` }} />
-        {guides.length > 0 && (
-          <svg className="vec-overlay" aria-hidden>
-            {guides.map((g, i) => (g.x !== undefined ? <line key={i} x1={g.x} x2={g.x} y1={-1e5} y2={1e5} stroke="#e03170" strokeWidth={1 / s} /> : <line key={i} y1={g.y} y2={g.y} x1={-1e5} x2={1e5} stroke="#e03170" strokeWidth={1 / s} />))}
+        {gridShown && gs * s >= 4 && (
+          <div
+            className="vec-grid"
+            style={{ width: d.artboard.width, height: d.artboard.height, backgroundSize: `${gs}px ${gs}px`, backgroundImage: `linear-gradient(to right, var(--vec-grid) ${1 / s}px, transparent ${1 / s}px), linear-gradient(to bottom, var(--vec-grid) ${1 / s}px, transparent ${1 / s}px)` }}
+          />
+        )}
+        {guidesShown && (
+          <svg className="vec-overlay vec-guides">
+            {guides.map((g) =>
+              pull?.id === g.id ? null : g.axis === 'x' ? (
+                <line key={g.id} x1={g.at} x2={g.at} y1={-1e5} y2={1e5} strokeWidth={1 / s} onPointerDown={(e) => startGuide(e, 'x', g.id)} onDoubleClick={() => void typeGuide(g)}>
+                  <title>Guide: drag to move, drag onto the ruler to remove, double-click to type its place</title>
+                </line>
+              ) : (
+                <line key={g.id} y1={g.at} y2={g.at} x1={-1e5} x2={1e5} strokeWidth={1 / s} onPointerDown={(e) => startGuide(e, 'y', g.id)} onDoubleClick={() => void typeGuide(g)}>
+                  <title>Guide: drag to move, drag onto the ruler to remove, double-click to type its place</title>
+                </line>
+              ),
+            )}
           </svg>
         )}
+        {pull && !pull.out && (
+          <svg className="vec-overlay" aria-hidden>
+            {pull.axis === 'x' ? <line x1={pull.at} x2={pull.at} y1={-1e5} y2={1e5} stroke="#15aabf" strokeWidth={1 / s} /> : <line y1={pull.at} y2={pull.at} x1={-1e5} x2={1e5} stroke="#15aabf" strokeWidth={1 / s} />}
+          </svg>
+        )}
+        {lines.length > 0 && (
+          <svg className="vec-overlay" aria-hidden>
+            {lines.map((g, i) =>
+              g.gap ? (
+                g.gap.axis === 'x' ? (
+                  <g key={i} stroke="#e03170" strokeWidth={1.5 / s}>
+                    <line x1={g.gap.from} x2={g.gap.to} y1={g.gap.at} y2={g.gap.at} />
+                    <line x1={g.gap.from} x2={g.gap.from} y1={g.gap.at - 4 / s} y2={g.gap.at + 4 / s} />
+                    <line x1={g.gap.to} x2={g.gap.to} y1={g.gap.at - 4 / s} y2={g.gap.at + 4 / s} />
+                  </g>
+                ) : (
+                  <g key={i} stroke="#e03170" strokeWidth={1.5 / s}>
+                    <line y1={g.gap.from} y2={g.gap.to} x1={g.gap.at} x2={g.gap.at} />
+                    <line y1={g.gap.from} y2={g.gap.from} x1={g.gap.at - 4 / s} x2={g.gap.at + 4 / s} />
+                    <line y1={g.gap.to} y2={g.gap.to} x1={g.gap.at - 4 / s} x2={g.gap.at + 4 / s} />
+                  </g>
+                )
+              ) : g.x !== undefined ? (
+                <line key={i} x1={g.x} x2={g.x} y1={-1e5} y2={1e5} stroke="#e03170" strokeWidth={1 / s} strokeDasharray={`${4 / s} ${3 / s}`} />
+              ) : (
+                <line key={i} y1={g.y} y2={g.y} x1={-1e5} x2={1e5} stroke="#e03170" strokeWidth={1 / s} strokeDasharray={`${4 / s} ${3 / s}`} />
+              ),
+            )}
+          </svg>
+        )}
+        {snapUi?.label && snapUi.at && (
+          <div className="vec-snap-label" style={{ left: snapUi.at[0], top: snapUi.at[1], transform: `scale(${1 / s}) translate(10px, 10px)` }}>
+            {snapUi.label}
+          </div>
+        )}
+        {tool === 'gradient' &&
+          shown.nodes
+            .filter((n): n is PaintNode => isPaint(n) && !!n.fill2Color && canvas.selection.includes(n.id))
+            .map((n) => {
+              const g = gradientGeometry(n, n.width, n.height)
+              const m = nodeMatrix(n)
+              const a = applyMatrix(m, [g.start.x, g.start.y])
+              const b = n.gradRadial && !n.gradLine ? applyMatrix(m, [g.centre.x + g.radius, g.centre.y]) : applyMatrix(m, [g.end.x, g.end.y])
+              return (
+                <svg key={n.id} className="vec-overlay" aria-hidden>
+                  <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="var(--accent)" strokeWidth={1.5 / s} />
+                  <circle cx={a[0]} cy={a[1]} r={5 / s} fill={n.fillColor} stroke="var(--accent)" strokeWidth={1.5 / s} />
+                  <circle cx={b[0]} cy={b[1]} r={5 / s} fill={n.fill2Color === 'transparent' ? 'var(--bg)' : n.fill2Color} stroke="var(--accent)" strokeWidth={1.5 / s} />
+                </svg>
+              )
+            })}
         {ed && <PointsOverlay node={ed} picked={picked} scale={api.viewport.scale} />}
       </>
     )
   }
   // The drawing's background sits behind the shapes, as the canvas background moved and zoomed with the view.
-  const v = canvas.viewport
   const artStyle = {
     '--vec-bg': d.artboard.bgColor ?? 'color-mix(in srgb, var(--text) 9%, var(--bg))',
     '--vec-x': `${v.x}px`,
@@ -835,424 +1125,748 @@ export default function View({ documentId, active }: PanelProps) {
   } as React.CSSProperties
   const sliders = firstShape ? SHAPE_SLIDERS[firstShape.shapeId] : null
   const defaults = firstShape ? SHAPE_DEFAULTS[firstShape.shapeId] : {}
-  const maxStroke = Math.max(4, Math.round(Math.min(d.artboard.width, d.artboard.height) / 8))
   const effect = lookNow.shadow ? (lookNow.glow ? 'glow' : 'shadow') : 'none'
   const pickedAnchor = editing && picked ? editing.paths[picked.sp]?.anchors[picked.i] : undefined
   const one = sel.length === 1 ? first : undefined
   const fonts = systemFonts()
+  const st = strokeStyle(lookNow)
+  const lineTools = tool === 'line' || tool === 'pen' || tool === 'pencil'
+  const openLines = sel.length ? paints.some((n) => n.kind === 'vpath' && hasOpenLine(n.paths)) : true
+  const closedOnly = sel.length > 0 && paints.length > 0 && paints.every((n) => n.kind === 'vshape' || n.paths.every((p) => p.closed))
 
-  return (
-    <div className="vec" ref={rootRef} onKeyDown={onKeyDown}>
-      <div className="vec-main">
-        <div className="vec-canvas" ref={boxRef} style={artStyle}>
-          <CanvasEditor<VectorNode>
-            scene={d.scene}
-            onChange={onCanvasChange}
-            onUndo={doc.undo}
-            onRedo={doc.redo}
-            canUndo={doc.canUndo}
-            canRedo={doc.canRedo}
-            active={active}
-            tools={tools}
-            nodeTypes={VECTOR_NODE_TYPES}
-            canvas={canvas}
-            apiRef={apiRef}
-            html={overlay}
-            grid={false}
-            fitOnOpen={false}
-            toolbarExtra={
-              <button className="canvas-toolbar-btn" title="Fit the drawing in the view" aria-label="Fit the drawing in the view" onClick={fitArt}>
-                <Frame size={16} strokeWidth={1.8} />
-              </button>
-            }
-            layerScoped
-            ariaLabel="Vector drawing"
-          />
-          {msg && (
-            <div className="vec-msg" role="status" onClick={() => setMsg(null)}>
-              {msg}
-            </div>
-          )}
-        </div>
-        <div className="vec-preview" aria-label={T.preview}>
-          <span className="vec-preview-title">{T.preview}</span>
-          {(['dark', 'light', 'slot'] as const).map((bg) => (
-            <div key={bg} className={`vec-preview-group vec-preview-${bg}`} title={bg === 'slot' ? 'In an inventory slot' : `On ${bg}`}>
-              {previews.map((src, i) => (src ? <img key={i} src={src} alt={`${PREVIEW_SIZES[i]} px`} title={`${PREVIEW_SIZES[i]} px`} style={{ width: (PREVIEW_SIZES[i] * d.artboard.width) / Math.max(d.artboard.width, d.artboard.height) }} /> : null))}
-            </div>
-          ))}
-        </div>
-      </div>
-      <aside className="vec-side">
-        {editing ? (
-          <section className="vec-section">
-            <h3>Editing points</h3>
-            <p className="vec-muted vec-small">Drag a point or its handles. Click the outline to add a point. Alt-drag a handle to make a sharp bend. Delete removes the picked point.</p>
-            <div className="vec-row vec-wrap">
-              <button className="btn" disabled={!pickedAnchor} onClick={() => picked && setScene((s) => updateNodes(s, [editing.id], (n) => withPaths(n as PathNode, toggleSmooth((n as PathNode).paths, picked.sp, picked.i))))}>
-                {pickedAnchor?.kind === 'Smooth' || pickedAnchor?.in || pickedAnchor?.out ? 'Make it a corner' : 'Make it smooth'}
-              </button>
-              <button
-                className="btn"
-                disabled={!pickedAnchor}
-                onClick={() => {
-                  if (!picked) return
-                  const paths = removeAnchor(editing.paths, picked.sp, picked.i)
-                  setPicked(null)
-                  setScene((s) => (paths.length ? updateNodes(s, [editing.id], (n) => withPaths(n as PathNode, paths)) : deleteNodes(s, [editing.id])))
-                }}
-              >
-                Delete point
-              </button>
-              <button className="btn" title="Open the path at the picked point, or close an open one" onClick={() => setScene((s) => updateNodes(s, [editing.id], (n) => ({ ...(n as PathNode), paths: (n as PathNode).paths.map((p, k) => (k === (picked?.sp ?? 0) ? { ...p, closed: !p.closed } : p)) })))}>
-                {editing.paths[picked?.sp ?? 0]?.closed ? 'Open the path' : 'Close the path'}
-              </button>
-              <button className="btn btn-primary" onClick={() => editPoints(null)}>
-                Done
-              </button>
-            </div>
-          </section>
-        ) : (
-          <section className="vec-section">
-            <h3>{T.shapes}</h3>
-            <div className="vec-shape-grid">
-              {SHAPES.map((k) => (
-                <button key={k} className={`vec-shape-btn${kind === k && canvas.toolId === 'shape' ? ' active' : ''}`} title={`${SHAPE_LABEL[k]}: click to add it in the middle`} onClick={() => addShape(k)}>
-                  <ShapeIcon shapeId={k} />
-                  <span>{SHAPE_LABEL[k]}</span>
-                </button>
-              ))}
-              <button className="vec-shape-btn" title="Line: a straight line you can bend with Edit points" onClick={addLine}>
-                <svg viewBox="0 0 24 24" width={22} height={22} aria-hidden>
-                  <path d="M3 21L21 3" stroke="currentColor" strokeWidth={3} strokeLinecap="round" />
-                </svg>
-                <span>Line</span>
-              </button>
-            </div>
-            <div className="vec-row vec-wrap">
-              <button className={`btn${canvas.toolId === 'pen' ? ' btn-primary' : ''}`} title="Click for corners, drag for curves, click the first point to close" onClick={() => canvas.setToolId('pen')}>
-                Pen (P)
-              </button>
-              <button className={`btn${canvas.toolId === 'pencil' ? ' btn-primary' : ''}`} title="Draw freely; it becomes smooth curves" onClick={() => canvas.setToolId('pencil')}>
-                Pencil (N)
-              </button>
-              <button className="btn" title="Bring in shapes from an SVG file as editable paths" onClick={() => fileRef.current?.click()}>
-                Import SVG…
-              </button>
-              <input ref={fileRef} type="file" accept=".svg,image/svg+xml" hidden onChange={(e) => {
-                  const f = e.target.files?.[0]
-                  e.target.value = ''
-                  if (f) void importFile(f)
-                }}
-              />
-            </div>
-            {canvas.toolId === 'pencil' && <Slider label="Smoothing" value={smooth} min={0} max={100} onChange={setSmooth} unit=" %" />}
-            <p className="vec-muted vec-small">Click a shape button to add it in the middle, or press S and drag. Double-click any shape to edit its points. T writes text.</p>
-          </section>
-        )}
+  // ---------- the bar over the selection ----------
 
-        {paints.length > 0 && !editing && (
-          <section className="vec-section">
-            <h3>Combine and change</h3>
-            <div className="vec-combine">
-              {COMBINE.map((c) => (
-                <button key={c.mode} className="vec-combine-btn" disabled={paints.length < 2} title={`${c.hint} (${c.pro})`} onClick={() => doCombine(c.mode)}>
-                  <CombineIcon mode={c.mode} />
-                  <span>{c.label}</span>
-                  <em>{c.pro}</em>
-                </button>
-              ))}
-            </div>
-            {paints.length < 2 && <p className="vec-muted vec-small">Select two or more shapes (Shift-click) to combine them.</p>}
-            <div className="vec-row vec-wrap">
-              <button className={`btn${canvas.toolId === 'builder' ? ' btn-primary' : ''}`} title="Drag across overlapping pieces to join them; Alt-drag removes them" onClick={() => canvas.setToolId('builder')}>
-                Shape builder (M)
-              </button>
-              {paints.some((n) => n.kind === 'vpath' && n.from?.length) && (
-                <button className="btn" title="Get the shapes back that this was combined from" onClick={takeApart}>
-                  Take apart
-                </button>
-              )}
-              {paints.length === 1 && (
-                <button className="btn" title="Turn it into points you can drag (A)" onClick={() => editPoints(paints[0].id)}>
-                  Edit points
-                </button>
-              )}
-              {paints.some((n) => n.strokeWidth && n.strokeColor) && (
-                <button className="btn" title="Turn the outline into a shape of its own (Outline stroke)" onClick={outlineToShape}>
-                  Outline to shape
-                </button>
-              )}
-            </div>
-            <Slider label="Grow or shrink by" value={grow} min={1} max={40} onChange={setGrow} unit=" px" />
-            <div className="vec-row vec-wrap">
-              <button className="btn" title="Make it bigger all around, keeping its form (Offset path)" onClick={() => growShrink(grow)}>
-                Grow
-              </button>
-              <button className="btn" title="Make it smaller all around, keeping its form (Offset path)" onClick={() => growShrink(-grow)}>
-                Shrink
-              </button>
-            </div>
-          </section>
-        )}
+  const selBox = (() => {
+    const api = apiRef.current
+    if (!api || editing || !sel.length || (tool !== 'select' && tool !== 'builder')) return null
+    return unionBox(selIds.map((id) => api.getWorldBounds(id)).filter((b): b is Rect => !!b))
+  })()
+  const editBox = (() => {
+    const api = apiRef.current
+    return api && editing ? api.getWorldBounds(editing.id) : null
+  })()
+  const barAt = (b: Rect) => {
+    const el = boxRef.current
+    const w = el?.clientWidth ?? 800
+    const top = b.y * s + v.y
+    return { left: Math.max(8, Math.min(w - 380, b.x * s + v.x)), top: top > 56 ? top - 48 : b.y * s + v.y + b.height * s + 10 }
+  }
+  const stop = (e: React.PointerEvent) => e.stopPropagation()
 
+  const selectionBar = selBox && (
+    <div className="vec-actionbar" style={barAt(selBox)} onPointerDown={stop} role="toolbar" aria-label="What to do with the selection">
+      {paints.length >= 2 &&
+        COMBINE.map((c) => (
+          <button key={c.mode} className="vec-tool" title={`${c.label}: ${c.hint} (${c.pro})`} aria-label={c.label} onClick={() => doCombine(c.mode)}>
+            <CombineIcon mode={c.mode} size={20} />
+          </button>
+        ))}
+      {paints.length === 1 && (
+        <button className="btn vec-small-btn" title="Turn it into points you can drag (A)" onClick={() => editPoints(paints[0].id)} {...keyHint(keysOf('vector.points')[0])}>
+          <Spline size={14} /> Edit points
+        </button>
+      )}
+      {paints.some((n) => n.kind === 'vpath' && n.from?.length) && (
+        <button className="btn vec-small-btn" title="Get the shapes back that this was combined from" onClick={takeApart}>
+          Take apart
+        </button>
+      )}
+      {paints.some((n) => n.strokeWidth && n.strokeColor) && (
+        <button className="btn vec-small-btn" title="Turn the outline (with its ends) into a shape of its own (Outline stroke)" onClick={outlineToShape}>
+          Outline to shape
+        </button>
+      )}
+      {sel.length >= 2 && !grouped && (
+        <button className="vec-tool" title="Group (Ctrl+G): move and pick them as one" aria-label="Group" onClick={group}>
+          <GroupIcon size={16} />
+        </button>
+      )}
+      {grouped && (
+        <button className="vec-tool" title="Ungroup (Ctrl+Shift+G)" aria-label="Ungroup" onClick={ungroup}>
+          <Ungroup size={16} />
+        </button>
+      )}
+      <button className="vec-tool" title="Mirror left to right" aria-label="Mirror left to right" onClick={() => flip('x')}>
+        <FlipHorizontal2 size={16} />
+      </button>
+      <button className="vec-tool" title="Mirror top to bottom" aria-label="Mirror top to bottom" onClick={() => flip('y')}>
+        <FlipVertical2 size={16} />
+      </button>
+      <button className="vec-tool" title="Copy (Ctrl+C)" aria-label="Copy" onClick={copy}>
+        <Copy size={16} />
+      </button>
+      <button className="vec-tool" title="Delete (Del)" aria-label="Delete" onClick={remove}>
+        <Trash2 size={16} />
+      </button>
+    </div>
+  )
+
+  const pointsBar = editing && editBox && (
+    <div className="vec-actionbar" style={barAt(editBox)} onPointerDown={stop} role="toolbar" aria-label="Editing points">
+      <span className="vec-bar-hint" title="Drag a point or its handles. Click the outline to add a point. Alt-drag a handle for a sharp bend. Shift keeps handles at angle steps.">
+        Editing points
+      </span>
+      <button className="btn vec-small-btn" disabled={!pickedAnchor} onClick={() => picked && setScene((sc) => updateNodes(sc, [editing.id], (n) => withPaths(n as PathNode, toggleSmooth((n as PathNode).paths, picked.sp, picked.i))))}>
+        {pickedAnchor?.kind === 'Smooth' || pickedAnchor?.in || pickedAnchor?.out ? 'Make it a corner' : 'Make it smooth'}
+      </button>
+      <button
+        className="btn vec-small-btn"
+        disabled={!pickedAnchor}
+        onClick={() => {
+          if (!picked) return
+          const paths = removeAnchor(editing.paths, picked.sp, picked.i)
+          setPicked(null)
+          setScene((sc) => (paths.length ? updateNodes(sc, [editing.id], (n) => withPaths(n as PathNode, paths)) : deleteNodes(sc, [editing.id])))
+        }}
+      >
+        Delete point
+      </button>
+      <button
+        className="btn vec-small-btn"
+        title="Open the path at the picked point, or close an open one"
+        onClick={() =>
+          setScene((sc) =>
+            updateNodes(sc, [editing.id], (n) => ({
+              ...(n as PathNode),
+              paths: (n as PathNode).paths.map((p, k) => (k === (picked?.sp ?? 0) ? { ...p, closed: !p.closed, anchors: p.closed && picked ? [...p.anchors.slice(picked.i), ...p.anchors.slice(0, picked.i)] : p.anchors } : p)),
+            })),
+          )
+        }
+      >
+        {editing.paths[picked?.sp ?? 0]?.closed ? 'Open the path' : 'Close the path'}
+      </button>
+      <button className="btn btn-primary vec-small-btn" onClick={() => editPoints(null)}>
+        Done
+      </button>
+    </div>
+  )
+
+  // ---------- side panel: Look ----------
+
+  const setEnds = (p: Look) => patch(() => p, undefined, true)
+  const lookTab = (
+    <>
+      {tool === 'shape' && (
         <section className="vec-section">
-          <h3>{T.look}</h3>
-          {!sel.length && <p className="vec-muted vec-small">{T.nothing}</p>}
-          <div className="vec-looks" role="group" aria-label={T.looks}>
-            {LOOKS.map((l) => (
-              <button key={l.id} className="btn vec-look-btn" title={l.hint} onClick={() => patch((n) => l.apply(n, d.artboard), undefined, true)}>
-                {l.label}
+          <h3>Shapes</h3>
+          <div className="vec-shape-grid">
+            {SHAPES.map((k) => (
+              <button key={k} className={`vec-shape-btn${kind === k ? ' active' : ''}`} title={`${SHAPE_LABEL[k]}: drag on the drawing, or click to place one`} onClick={() => pickShape(k)}>
+                <ShapeIcon shapeId={k} />
+                <span>{SHAPE_LABEL[k]}</span>
               </button>
             ))}
           </div>
+        </section>
+      )}
+      {tool === 'pencil' && (
+        <section className="vec-section">
+          <Slider label="Smoothing" value={smooth} min={0} max={100} onChange={setSmooth} unit=" %" />
+        </section>
+      )}
+      <section className="vec-section">
+        {!sel.length && <p className="vec-muted vec-small">{T.nothing}</p>}
+        <div className="vec-looks" role="group" aria-label={T.looks}>
+          {LOOKS.map((l) => (
+            <button key={l.id} className="btn vec-look-btn" title={l.hint} onClick={() => patch((n) => l.apply(n, d.artboard), undefined, true)}>
+              {l.label}
+            </button>
+          ))}
+        </div>
+      </section>
+      <section className="vec-section">
+        <div className="vec-row">
+          <h3>{T.fill}</h3>
+          <ColourButton label={T.fill} value={lookNow.fillColor} allowNone onPick={(c) => patch(() => ({ fillColor: c ?? 'transparent' }), () => ({ textColor: c ?? OUTLINE_DARK }))} />
+        </div>
+        {(!first || isPaint(first)) && <GradientEditor look={lookNow} onPatch={(p, u) => patch(p, undefined, u)} />}
+      </section>
+      {(!first || isPaint(first)) && (
+        <section className="vec-section">
           <div className="vec-row">
-            <span>{T.fill}</span>
-            <ColourButton label={T.fill} value={lookNow.fillColor} allowNone onPick={(c) => patch(() => ({ fillColor: c ?? 'transparent' }), () => ({ textColor: c ?? OUTLINE_DARK }))} />
+            <h3>{T.outline}</h3>
+            <ColourButton label="Outline colour" value={lookNow.strokeColor} onPick={(c) => patch((n) => ({ strokeColor: c, strokeWidth: n.strokeWidth || Math.max(2, Math.round(maxStroke / 4)) }))} />
           </div>
-          {(!first || isPaint(first)) && (
+          <Slider label="Width" value={lookNow.strokeWidth ?? 0} min={0} max={maxStroke} step={0.5} onChange={(val) => patch((n) => ({ strokeWidth: val, strokeColor: n.strokeColor ?? OUTLINE_DARK }))} unit=" px" />
+          {(!!lookNow.strokeWidth || lineTools) && (
             <>
-              <div className="vec-row">
-                <label>
-                  <input type="checkbox" checked={!!lookNow.fill2Color} onChange={(e) => patch((n) => ({ fill2Color: e.target.checked ? (n.fillColor && n.fillColor !== 'transparent' ? shade(n.fillColor, -0.35) : '#1c7ed6') : undefined }), undefined, true)} /> {T.gradient}
-                </label>
-                {lookNow.fill2Color && <ColourButton label="Second colour" value={lookNow.fill2Color} onPick={(c) => patch(() => ({ fill2Color: c }))} />}
-              </div>
-              {lookNow.fill2Color && (
-                <>
-                  <div className="vec-row">
-                    <label>
-                      <input type="checkbox" checked={!!lookNow.gradRadial} onChange={(e) => patch(() => ({ gradRadial: e.target.checked }), undefined, true)} /> Round (from the middle out)
-                    </label>
-                  </div>
-                  {!lookNow.gradRadial && <Slider label="Direction" value={lookNow.gradAngle ?? 0} min={0} max={359} onChange={(v) => patch(() => ({ gradAngle: v }))} unit="°" />}
-                </>
-              )}
-              <div className="vec-row">
-                <span>{T.outline}</span>
-                <ColourButton label="Outline colour" value={lookNow.strokeColor} onPick={(c) => patch((n) => ({ strokeColor: c, strokeWidth: n.strokeWidth || Math.max(2, Math.round(maxStroke / 4)) }))} />
-              </div>
-              <Slider label="Outline width" value={lookNow.strokeWidth ?? 0} min={0} max={maxStroke} step={0.5} onChange={(v) => patch(() => ({ strokeWidth: v }))} unit=" px" />
-              {!!lookNow.strokeWidth && (
-                <div className="vec-row vec-wrap">
-                  <label>
-                    <input type="checkbox" checked={!!lookNow.strokeDash} onChange={(e) => patch(() => ({ strokeDash: e.target.checked }), undefined, true)} /> Dashed
-                  </label>
-                  <label>
-                    <input type="checkbox" checked={!!lookNow.strokeSharp} onChange={(e) => patch(() => ({ strokeSharp: e.target.checked }), undefined, true)} /> Sharp corners
-                  </label>
+              {!openLines || closedOnly || !sel.length ? (
+                <div className="vec-field">
+                  <span>Where</span>
+                  <Seg<StrokeAlign>
+                    label="Where the outline sits"
+                    value={st.align}
+                    onPick={(a) => patch(() => ({ strokeAlign: a }), undefined, true)}
+                    options={[
+                      { id: 'middle', label: 'Middle', title: 'Half inside, half outside (Centre)' },
+                      { id: 'inside', label: 'Inside', title: 'Never bigger than the shape (Inside)' },
+                      { id: 'outside', label: 'Outside', title: 'Around the shape, the shape stays whole (Outside)' },
+                    ]}
+                  />
                 </div>
-              )}
-              <div className="vec-row vec-wrap" role="radiogroup" aria-label="Effect">
-                {(['none', 'shadow', 'glow'] as const).map((k) => (
-                  <label key={k}>
-                    <input type="radio" name={`vec-fx-${documentId}`} checked={effect === k} onChange={() => patch(() => ({ shadow: k !== 'none', glow: k === 'glow' }), undefined, true)} /> {k === 'none' ? 'No effect' : k === 'shadow' ? T.shadow : 'Glow'}
-                  </label>
-                ))}
+              ) : null}
+              <div className="vec-field">
+                <span>Corners</span>
+                <Seg<LineJoin>
+                  label="Corners"
+                  value={st.join}
+                  onPick={(j) => patch(() => ({ lineJoin: j, strokeSharp: undefined }), undefined, true)}
+                  options={[
+                    { id: 'round', label: 'Round', title: 'Round corners (Round join)' },
+                    { id: 'sharp', label: 'Sharp', title: 'Pointed corners (Miter join)' },
+                    { id: 'cut', label: 'Cut off', title: 'Flat-cut corners (Bevel join)' },
+                  ]}
+                />
               </div>
-              {effect !== 'none' && (
-                <>
-                  <div className="vec-row">
-                    <span>{effect === 'glow' ? 'Glow colour' : 'Shadow colour'}</span>
-                    <ColourButton label="Effect colour" value={lookNow.shadowColor ?? (effect === 'glow' ? '#ffd43b' : '#000000')} onPick={(c) => patch(() => ({ shadowColor: c }))} />
-                  </div>
-                  <Slider label="Effect size" value={lookNow.shadowSize ?? 100} min={20} max={400} step={10} onChange={(v) => patch(() => ({ shadowSize: v }))} unit=" %" />
-                </>
-              )}
-              <Slider label={T.opacity} value={Math.round((1 - (lookNow.opacity ?? 1)) * 100)} min={0} max={90} onChange={(v) => patch(() => ({ opacity: 1 - v / 100 }))} unit=" %" />
-              {paints.length > 0 && (
-                <div className="vec-row vec-wrap">
-                  <button className="btn" title="Remember this look" onClick={() => setCopiedLook(lookOf(paints[0]))}>
-                    Copy look
-                  </button>
-                  <button className="btn" disabled={!copiedLook} title="Give the selected shapes the remembered look" onClick={() => copiedLook && patch(() => copiedLook, undefined, true)}>
-                    Paste look
-                  </button>
-                </div>
-              )}
+              <div className="vec-field">
+                <span>Pattern</span>
+                <Seg<DashKind>
+                  label="Pattern"
+                  value={st.dash}
+                  onPick={(k) => patch(() => ({ dash: k, strokeDash: undefined }), undefined, true)}
+                  options={[
+                    { id: 'solid', label: 'Solid' },
+                    { id: 'dash', label: 'Dashes' },
+                    { id: 'dot', label: 'Dots' },
+                    { id: 'dashdot', label: 'Dash-dot' },
+                  ]}
+                />
+              </div>
+              {st.dash !== 'solid' && <Slider label="Dash and gap length" value={Math.round((lookNow.dashScale ?? 1) * 100)} min={30} max={400} step={10} onChange={(val) => patch(() => ({ dashScale: val / 100 }))} unit=" %" />}
             </>
           )}
         </section>
-
-        {texts.length > 0 && (
-          <section className="vec-section">
-            <h3>Text</h3>
-            <label className="vec-row">
-              <span>Font</span>
-              <select className="input" value={texts[0].fontFamily ?? 'Lexend Deca'} onChange={(e) => patch(() => ({}), () => ({ fontFamily: e.target.value }), true)}>
-                {fonts.map((f) => (
-                  <option key={f} value={f} style={{ fontFamily: `'${f}'` }}>
-                    {f}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <Slider label="Size" value={texts[0].fontSize} min={6} max={Math.max(48, Math.round(d.artboard.height / 2))} onChange={(v) => patch(() => ({}), () => ({ fontSize: v }))} unit=" px" />
-            <div className="vec-row vec-wrap">
-              <button className={`btn${texts[0].bold ? ' btn-primary' : ''}`} aria-pressed={!!texts[0].bold} onClick={() => patch(() => ({}), (n) => ({ bold: !n.bold }), true)}>
-                <b>B</b>
-              </button>
-              <button className={`btn${texts[0].italic ? ' btn-primary' : ''}`} aria-pressed={!!texts[0].italic} onClick={() => patch(() => ({}), (n) => ({ italic: !n.italic }), true)}>
-                <i>I</i>
-              </button>
-              {(['left', 'center', 'right'] as const).map((a) => (
-                <button key={a} className={`btn${(texts[0].align ?? 'left') === a ? ' btn-primary' : ''}`} onClick={() => patch(() => ({}), () => ({ align: a, autoWidth: undefined }), true)}>
-                  {a === 'left' ? 'Left' : a === 'center' ? 'Centre' : 'Right'}
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {firstShape && sliders && (sliders.corner || sliders.sides || sliders.inner) && (
-          <section className="vec-section">
-            <h3>
-              {T.shape}: {SHAPE_LABEL[firstShape.shapeId]}
-            </h3>
-            {sliders.corner && <Slider label={T.corner} value={firstShape.corner ?? defaults.corner ?? 0} min={0} max={100} onChange={(v) => setSceneTweak(tweak, selIds, (n) => (n.kind === 'vshape' && n.shapeId === firstShape.shapeId ? { ...n, corner: v } : n))} unit=" %" />}
-            {sliders.sides && <Slider label={sliders.sides.label} value={firstShape.sides ?? defaults.sides ?? 5} min={sliders.sides.min} max={sliders.sides.max} onChange={(v) => setSceneTweak(tweak, selIds, (n) => (n.kind === 'vshape' && n.shapeId === firstShape.shapeId ? { ...n, sides: v } : n))} />}
-            {sliders.inner && <Slider label={sliders.inner} value={firstShape.inner ?? defaults.inner ?? 50} min={5} max={95} onChange={(v) => setSceneTweak(tweak, selIds, (n) => (n.kind === 'vshape' && n.shapeId === firstShape.shapeId ? { ...n, inner: v } : n))} unit=" %" />}
-          </section>
-        )}
-
-        {sel.length > 0 && !editing && (
-          <section className="vec-section">
-            <h3>{T.arrange}</h3>
-            {one && (
-              <div className="vec-row vec-wrap">
-                <NumBox label="X" value={one.x} onSet={(x) => setGeom({ x })} />
-                <NumBox label="Y" value={one.y} onSet={(y) => setGeom({ y })} />
-                {'width' in one && <NumBox label="W" value={one.width} onSet={(width) => setGeom({ width })} />}
-                {one.kind !== 'text' && <NumBox label="H" value={one.height} onSet={(height) => setGeom({ height })} />}
-                <NumBox label="°" title="Turn (degrees)" value={one.rotation ?? 0} onSet={(rotation) => setGeom({ rotation })} />
-              </div>
-            )}
-            <div className="vec-align" role="group" aria-label={sel.length === 1 ? 'Line up with the drawing' : 'Line up with each other'}>
-              {(
-                [
-                  ['left', AlignStartVertical, 'Left'],
-                  ['hcentre', AlignCenterVertical, 'Centre'],
-                  ['right', AlignEndVertical, 'Right'],
-                  ['top', AlignStartHorizontal, 'Top'],
-                  ['vcentre', AlignCenterHorizontal, 'Middle'],
-                  ['bottom', AlignEndHorizontal, 'Bottom'],
-                ] as const
-              ).map(([how, Icon, label]) => (
-                <button key={how} className="canvas-toolbar-btn" title={`${label} ${sel.length === 1 ? 'of the drawing' : '(line up with each other)'}`} aria-label={label} onClick={() => align(how)}>
-                  <Icon size={16} />
-                </button>
-              ))}
-              <button className="canvas-toolbar-btn" disabled={sel.length < 3} title="Same gaps left to right" aria-label="Spread out across" onClick={() => spread('x')}>
-                <AlignHorizontalSpaceAround size={16} />
-              </button>
-              <button className="canvas-toolbar-btn" disabled={sel.length < 3} title="Same gaps top to bottom" aria-label="Spread out down" onClick={() => spread('y')}>
-                <AlignVerticalSpaceAround size={16} />
-              </button>
-              <button className="canvas-toolbar-btn" title="Mirror left to right" aria-label="Mirror left to right" onClick={() => flip('x')}>
-                <FlipHorizontal2 size={16} />
-              </button>
-              <button className="canvas-toolbar-btn" title="Mirror top to bottom" aria-label="Mirror top to bottom" onClick={() => flip('y')}>
-                <FlipVertical2 size={16} />
-              </button>
-            </div>
-            <div className="vec-row vec-wrap">
-              <button className="btn" disabled={sel.length < 2} title="Ctrl+G: move and pick them as one" onClick={group}>
-                Group
-              </button>
-              {grouped && (
-                <button className="btn" title="Ctrl+Shift+G" onClick={ungroup}>
-                  Ungroup
-                </button>
-              )}
-              <button className="btn" title="Ctrl+C" onClick={copy}>
-                Copy
-              </button>
-              <button className="btn" disabled={!clipboard.length} title="Ctrl+V" onClick={paste}>
-                Paste
-              </button>
-            </div>
-          </section>
-        )}
-
+      )}
+      {(!first || isPaint(first)) && openLines && (lineTools || sel.length > 0 || !!lookNow.strokeWidth) && (
         <section className="vec-section">
-          <div className="vec-row vec-wrap">
-            <label title="Things stick to the drawing's edges and middle and to each other while you move them">
-              <input type="checkbox" checked={snapOn} onChange={(e) => update((x) => ({ ...x, snap: e.target.checked }))} /> Snap while moving
-            </label>
-            <label title="Keeps positions and sizes on whole pixels, so small icons stay sharp">
-              <input type="checkbox" checked={crisp} onChange={(e) => update((x) => ({ ...x, crisp: e.target.checked }))} /> Crisp pixels
-            </label>
+          <div className="vec-row">
+            <h3>Line ends</h3>
+            <button className="btn vec-small-btn" title="Swap the start and the end" onClick={() => setEnds({ startEnd: st.endEnd, endEnd: st.startEnd })}>
+              <ArrowLeftRight size={13} /> Swap
+            </button>
+          </div>
+          <div className="vec-field">
+            <span>Start</span>
+            <div className="vec-ends" role="radiogroup" aria-label="Start of the line">
+              {END_KINDS.map((k) => (
+                <button key={k.id} role="radio" aria-checked={st.startEnd === k.id} className={st.startEnd === k.id ? 'on' : ''} title={`Start: ${k.label}`} onClick={() => setEnds({ startEnd: k.id as EndKind })}>
+                  <EndIcon kind={k.id} start />
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="vec-field">
+            <span>End</span>
+            <div className="vec-ends" role="radiogroup" aria-label="End of the line">
+              {END_KINDS.map((k) => (
+                <button key={k.id} role="radio" aria-checked={st.endEnd === k.id} className={st.endEnd === k.id ? 'on' : ''} title={`End: ${k.label}`} onClick={() => setEnds({ endEnd: k.id as EndKind })}>
+                  <EndIcon kind={k.id} />
+                </button>
+              ))}
+            </div>
+          </div>
+          {(st.startEnd !== 'none' || st.endEnd !== 'none') && <Slider label="End size" value={Math.round((lookNow.endSize ?? 1) * 100)} min={40} max={400} step={10} onChange={(val) => patch(() => ({ endSize: val / 100 }))} unit=" %" />}
+          <div className="vec-field">
+            <span>Line tips</span>
+            <Seg<LineCap>
+              label="Line tips"
+              value={st.cap}
+              onPick={(c) => patch(() => ({ lineCap: c, strokeSharp: undefined }), undefined, true)}
+              options={[
+                { id: 'round', label: 'Round', title: 'Rounded tips (Round cap)' },
+                { id: 'flat', label: 'Flat', title: 'Stops right at the end (Butt cap)' },
+                { id: 'square', label: 'Square', title: 'A little past the end, square (Projecting cap)' },
+              ]}
+            />
+          </div>
+          <div className="vec-field">
+            <span>Thinner towards</span>
+            <Seg<Taper>
+              label="Thinner towards"
+              value={st.taper}
+              onPick={(t) => patch(() => ({ taper: t }), undefined, true)}
+              options={[
+                { id: 'none', label: 'No' },
+                { id: 'start', label: 'Start' },
+                { id: 'end', label: 'End' },
+                { id: 'both', label: 'Both' },
+              ]}
+            />
           </div>
         </section>
-
-        <details className="vec-section" open={showLayers} onToggle={(e) => setShowLayers((e.target as HTMLDetailsElement).open)}>
-          <summary>Layers</summary>
-          <LayersPanel
-            doc={{ scene: d.scene as unknown as Scene<MoodNode> }}
-            onChange={(r) => update((x) => ({ ...x, scene: r(x.scene as unknown as Scene<MoodNode>) as unknown as Scene<VectorNode> }))}
-            selection={canvas.selection}
-            onSelect={(ids, mode) => {
-              const n = d.scene.nodes.find((x) => x.id === ids[0])
-              if (n && n.layerId !== activeLayerId) canvas.setActiveLayerId(n.layerId)
-              canvas.setSelection(mode === 'toggle' ? [...canvas.selection.filter((x) => !ids.includes(x)), ...ids.filter((x) => !canvas.selection.includes(x))] : ids)
-            }}
-            activeLayerId={activeLayerId}
-            onActiveLayer={(id) => (canvas.setActiveLayerId(id), canvas.setSelection([]))}
-            onClose={() => setShowLayers(false)}
-          />
-        </details>
-
-        <details className="vec-section">
-          <summary>{T.artboard}</summary>
-          <div className="vec-row">
-            <label>
-              W <input className="input vec-num" type="number" min={8} max={8192} value={d.artboard.width} onChange={(e) => setArt({ width: Math.max(8, Math.min(8192, Number(e.target.value) || 8)) })} />
-            </label>
-            <label>
-              H <input className="input vec-num" type="number" min={8} max={8192} value={d.artboard.height} onChange={(e) => setArt({ height: Math.max(8, Math.min(8192, Number(e.target.value) || 8)) })} />
-            </label>
-          </div>
-          <div className="vec-row">
-            <span>{T.background}</span>
-            <ColourButton label={T.background} value={d.artboard.bgColor} allowNone onPick={(c) => setArt({ bgColor: c })} />
-          </div>
-          <button className="vec-link" onClick={() => void backToStart()}>
-            Start over (back to “{T.start}”)
-          </button>
-        </details>
-
+      )}
+      {firstShape && sliders && (sliders.corner || sliders.sides || sliders.inner) && (
         <section className="vec-section">
-          <h3>{T.exportTitle}</h3>
-          <p className="vec-muted vec-small">PNG sizes (longest side, see-through background unless you set one):</p>
-          <div className="vec-sizes">
-            {EXPORT_SIZES.map((s) => (
-              <label key={s} className="vec-size">
-                <input type="checkbox" checked={sizes.includes(s)} onChange={(e) => setSizes((v) => (e.target.checked ? [...v, s].sort((a, b) => a - b) : v.filter((x) => x !== s)))} /> {s}
-              </label>
+          <h3>{SHAPE_LABEL[firstShape.shapeId]}</h3>
+          {sliders.corner && <Slider label={T.corner} value={firstShape.corner ?? defaults.corner ?? 0} min={0} max={100} onChange={(val) => tweak((x) => ({ ...x, scene: updateNodes(x.scene, selIds, (n) => (n.kind === 'vshape' && n.shapeId === firstShape.shapeId ? { ...n, corner: val } : n)) }))} unit=" %" />}
+          {sliders.sides && <Slider label={sliders.sides.label} value={firstShape.sides ?? defaults.sides ?? 5} min={sliders.sides.min} max={sliders.sides.max} onChange={(val) => tweak((x) => ({ ...x, scene: updateNodes(x.scene, selIds, (n) => (n.kind === 'vshape' && n.shapeId === firstShape.shapeId ? { ...n, sides: val } : n)) }))} />}
+          {sliders.inner && <Slider label={sliders.inner} value={firstShape.inner ?? defaults.inner ?? 50} min={5} max={95} onChange={(val) => tweak((x) => ({ ...x, scene: updateNodes(x.scene, selIds, (n) => (n.kind === 'vshape' && n.shapeId === firstShape.shapeId ? { ...n, inner: val } : n)) }))} unit=" %" />}
+        </section>
+      )}
+      {texts.length > 0 && (
+        <section className="vec-section">
+          <h3>Text</h3>
+          <label className="vec-row">
+            <span>Font</span>
+            <select className="input" value={texts[0].fontFamily ?? 'Lexend Deca'} onChange={(e) => patch(() => ({}), () => ({ fontFamily: e.target.value }), true)}>
+              {fonts.map((f) => (
+                <option key={f} value={f} style={{ fontFamily: `'${f}'` }}>
+                  {f}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Slider label="Size" value={texts[0].fontSize} min={6} max={Math.max(48, Math.round(d.artboard.height / 2))} onChange={(val) => patch(() => ({}), () => ({ fontSize: val }))} unit=" px" />
+          <div className="vec-row vec-wrap">
+            <button className={`btn${texts[0].bold ? ' btn-primary' : ''}`} aria-pressed={!!texts[0].bold} onClick={() => patch(() => ({}), (n) => ({ bold: !n.bold }), true)}>
+              <b>B</b>
+            </button>
+            <button className={`btn${texts[0].italic ? ' btn-primary' : ''}`} aria-pressed={!!texts[0].italic} onClick={() => patch(() => ({}), (n) => ({ italic: !n.italic }), true)}>
+              <i>I</i>
+            </button>
+            {(['left', 'center', 'right'] as const).map((a) => (
+              <button key={a} className={`btn${(texts[0].align ?? 'left') === a ? ' btn-primary' : ''}`} onClick={() => patch(() => ({}), () => ({ align: a, autoWidth: undefined }), true)}>
+                {a === 'left' ? 'Left' : a === 'center' ? 'Centre' : 'Right'}
+              </button>
             ))}
           </div>
-          <div className="vec-row">
-            <button className="btn btn-primary" disabled={!sizes.length} onClick={() => void savePng()}>
-              {T.png}
-              {sizes.length > 1 ? ` (${sizes.length} sizes, ZIP)` : ''}
+        </section>
+      )}
+      {(!first || isPaint(first)) && (
+        <details className="vec-section" open={effect !== 'none'}>
+          <summary>Shadow and glow</summary>
+          <Seg<'none' | 'shadow' | 'glow'>
+            label="Effect"
+            value={effect}
+            onPick={(k) => patch(() => ({ shadow: k !== 'none', glow: k === 'glow' }), undefined, true)}
+            options={[
+              { id: 'none', label: 'None' },
+              { id: 'shadow', label: 'Shadow' },
+              { id: 'glow', label: 'Glow' },
+            ]}
+          />
+          {effect !== 'none' && (
+            <>
+              <div className="vec-row">
+                <span>{effect === 'glow' ? 'Glow colour' : 'Shadow colour'}</span>
+                <ColourButton label="Effect colour" value={lookNow.shadowColor ?? (effect === 'glow' ? '#ffd43b' : '#000000')} onPick={(c) => patch(() => ({ shadowColor: c }))} />
+              </div>
+              <Slider label="Effect size" value={lookNow.shadowSize ?? 100} min={20} max={400} step={10} onChange={(val) => patch(() => ({ shadowSize: val }))} unit=" %" />
+            </>
+          )}
+        </details>
+      )}
+      <section className="vec-section">
+        <Slider label={T.opacity} value={Math.round((1 - (lookNow.opacity ?? 1)) * 100)} min={0} max={90} onChange={(val) => patch(() => ({ opacity: 1 - val / 100 }))} unit=" %" />
+        {paints.length > 0 && (
+          <div className="vec-row vec-wrap">
+            <button className="btn" title="Remember this look" onClick={() => setCopiedLook(lookOf(paints[0]))}>
+              Copy look
             </button>
-            <button className="btn" onClick={() => void saveSvg()}>
-              {T.svg}
+            <button className="btn" disabled={!copiedLook} title="Give the selected shapes the remembered look" onClick={() => copiedLook && patch(() => copiedLook, undefined, true)}>
+              Paste look
             </button>
           </div>
-          <div className="vec-row">
-            <button className="btn" title={T.godotHint} onClick={() => void saveGodot()}>
-              {T.godot}
+        )}
+      </section>
+    </>
+  )
+
+  // ---------- side panel: Place ----------
+
+  const placeTab = (
+    <>
+      {!sel.length && <p className="vec-muted vec-small vec-pad">Select something to place it exactly, line it up or mirror it.</p>}
+      {sel.length > 0 && (
+        <section className="vec-section">
+          {one && (
+            <div className="vec-row vec-wrap">
+              <NumBox label="X" value={one.x} onSet={(x) => setGeom({ x })} />
+              <NumBox label="Y" value={one.y} onSet={(y) => setGeom({ y })} />
+              {'width' in one && <NumBox label="W" value={one.width} onSet={(width) => setGeom({ width })} />}
+              {one.kind !== 'text' && <NumBox label="H" value={one.height} onSet={(height) => setGeom({ height })} />}
+              <NumBox label="°" title="Turn (degrees)" value={one.rotation ?? 0} onSet={(rotation) => setGeom({ rotation })} />
+            </div>
+          )}
+          <h3>{sel.length === 1 ? 'Line up with the drawing' : 'Line up with each other'}</h3>
+          <div className="vec-align" role="group" aria-label={sel.length === 1 ? 'Line up with the drawing' : 'Line up with each other'}>
+            {(
+              [
+                ['left', AlignStartVertical, 'Left'],
+                ['hcentre', AlignCenterVertical, 'Centre'],
+                ['right', AlignEndVertical, 'Right'],
+                ['top', AlignStartHorizontal, 'Top'],
+                ['vcentre', AlignCenterHorizontal, 'Middle'],
+                ['bottom', AlignEndHorizontal, 'Bottom'],
+              ] as const
+            ).map(([how, Icon, label]) => (
+              <button key={how} className="vec-tool" title={`${label} ${sel.length === 1 ? 'of the drawing' : '(line up with each other)'}`} aria-label={label} onClick={() => align(how)}>
+                <Icon size={16} />
+              </button>
+            ))}
+            <button className="vec-tool" disabled={sel.length < 3} title="Same gaps left to right" aria-label="Spread out across" onClick={() => spread('x')}>
+              <AlignHorizontalSpaceAround size={16} />
             </button>
-            <SendMenu title={title} picture={picture} />
+            <button className="vec-tool" disabled={sel.length < 3} title="Same gaps top to bottom" aria-label="Spread out down" onClick={() => spread('y')}>
+              <AlignVerticalSpaceAround size={16} />
+            </button>
+          </div>
+          <h3>Mirror and group</h3>
+          <div className="vec-row vec-wrap">
+            <button className="btn" onClick={() => flip('x')}>
+              <FlipHorizontal2 size={14} /> Left to right
+            </button>
+            <button className="btn" onClick={() => flip('y')}>
+              <FlipVertical2 size={14} /> Top to bottom
+            </button>
+            <button className="btn" disabled={sel.length < 2} title="Ctrl+G: move and pick them as one" onClick={group}>
+              Group
+            </button>
+            {grouped && (
+              <button className="btn" title="Ctrl+Shift+G" onClick={ungroup}>
+                Ungroup
+              </button>
+            )}
+            <button className="btn" title="Ctrl+C" onClick={copy}>
+              Copy
+            </button>
+            <button className="btn" disabled={!clipboard.length} title="Ctrl+V" onClick={paste}>
+              Paste
+            </button>
           </div>
         </section>
-      </aside>
+      )}
+    </>
+  )
+
+  const layersPanel = (
+    <LayersPanel
+      doc={{ scene: d.scene as unknown as Scene<MoodNode> }}
+      onChange={(r) => update((x) => ({ ...x, scene: r(x.scene as unknown as Scene<MoodNode>) as unknown as Scene<VectorNode> }))}
+      selection={canvas.selection}
+      onSelect={(ids, mode) => {
+        const n = d.scene.nodes.find((x) => x.id === ids[0])
+        if (n && n.layerId !== activeLayerId) canvas.setActiveLayerId(n.layerId)
+        canvas.setSelection(mode === 'toggle' ? [...canvas.selection.filter((x) => !ids.includes(x)), ...ids.filter((x) => !canvas.selection.includes(x))] : ids)
+      }}
+      activeLayerId={activeLayerId}
+      onActiveLayer={(id) => (canvas.setActiveLayerId(id), canvas.setSelection([]))}
+      onClose={() => setLayersShown(false)}
+    />
+  )
+
+  const layersTab = layersFloat ? (
+    <div className="vec-pad">
+      <p className="vec-muted vec-small">The layers float over the drawing.</p>
+      <button className="btn" onClick={() => (setLayersFloat(false), setLayersShown(true))}>
+        <PanelRightClose size={14} /> Put them back here
+      </button>
+    </div>
+  ) : (
+    <div className="vec-layers">
+      <div className="vec-row vec-pad">
+        <span className="vec-muted vec-small">Layers and everything on them</span>
+        <button className="vec-tool" title="Float the layers over the drawing" aria-label="Float the layers" onClick={() => (setLayersFloat(true), setLayersShown(true), setTab('look'))}>
+          <PictureInPicture2 size={15} />
+        </button>
+      </div>
+      {layersPanel}
     </div>
   )
-}
 
-/** Slider changes to the selected items, merged into one undo step while the slider moves. */
-function setSceneTweak(tweak: (fn: (x: VectorDoc) => VectorDoc) => void, ids: string[], fn: (n: VectorNode) => VectorNode) {
-  tweak((x) => ({ ...x, scene: updateNodes(x.scene, ids, fn) }))
+  const TOOLS: { id: string; label: string; icon: ReactNode; keyId: string }[] = [
+    { id: 'select', label: 'Select and move', icon: <MousePointer2 size={17} />, keyId: 'vector.select' },
+    { id: 'line', label: 'Line: drag, or click corner to corner', icon: <Slash size={17} />, keyId: 'vector.line' },
+    { id: 'pen', label: 'Pen: click for corners, drag for curves', icon: <PenTool size={17} />, keyId: 'vector.pen' },
+    { id: 'pencil', label: 'Pencil: draw freely, it becomes smooth curves', icon: <Brush size={17} />, keyId: 'vector.pencil' },
+    { id: 'points', label: 'Edit points', icon: <Spline size={17} />, keyId: 'vector.points' },
+    { id: 'builder', label: 'Shape builder: drag across pieces to join them, Alt removes them', icon: <Combine size={17} />, keyId: 'vector.builder' },
+    { id: 'text', label: 'Text', icon: <Type size={17} />, keyId: 'vector.text' },
+    { id: 'gradient', label: 'Gradient: drag across a shape to set where its colours run', icon: <Blend size={17} />, keyId: 'vector.gradient' },
+    { id: 'eyedropper', label: 'Eyedropper: click a shape to take its look', icon: <Pipette size={17} />, keyId: 'vector.eyedropper' },
+    { id: 'hand', label: 'Hand: move the view (or hold Space)', icon: <Hand size={17} />, keyId: 'vector.hand' },
+  ]
+  const setTool = (id: string) => (id === 'points' && paints.length === 1 ? editPoints(paints[0].id) : canvas.setToolId(id))
+
+  return (
+    <div className="vec" ref={rootRef} onKeyDown={onKeyDown}>
+      <div className="vec-topbar" onPointerDown={stop} role="toolbar" aria-label="Vector tools">
+        <ToolBtn icon={TOOLS[0].icon} label={TOOLS[0].label} keyId={TOOLS[0].keyId} active={tool === 'select'} onClick={() => setTool('select')} />
+        <MenuButton
+          label={`Shapes: ${SHAPE_LABEL[kind]}`}
+          icon={<ShapeIcon shapeId={kind} size={17} />}
+          active={tool === 'shape'}
+          onMain={() => setTool('shape')}
+          open={menu === 'shapes'}
+          onOpen={(o) => setMenu(o ? 'shapes' : null)}
+          hint={keyHint(keysOf('vector.shape')[0])}
+          wide
+        >
+          <p className="vec-muted vec-small">Pick a shape, then drag on the drawing (Shift keeps it even) or click to place one.</p>
+          <div className="vec-shape-grid">
+            {SHAPES.map((k) => (
+              <button key={k} className={`vec-shape-btn${kind === k ? ' active' : ''}`} onClick={() => pickShape(k)}>
+                <ShapeIcon shapeId={k} />
+                <span>{SHAPE_LABEL[k]}</span>
+              </button>
+            ))}
+          </div>
+        </MenuButton>
+        {TOOLS.slice(1).map((t) => (
+          <ToolBtn key={t.id} icon={t.icon} label={t.label} keyId={t.keyId} active={tool === t.id} onClick={() => setTool(t.id)} />
+        ))}
+        <span className="vec-sep" />
+        <ToolBtn icon={<Undo2 size={17} />} label="Undo" combo={keysOf('app.undo')[0]} disabled={!doc.canUndo} onClick={doc.undo} />
+        <ToolBtn icon={<Redo2 size={17} />} label="Redo" combo={keysOf('app.redo')[0]} disabled={!doc.canRedo} onClick={doc.redo} />
+        <span className="vec-sep" />
+        <MenuButton label="Combine shapes" icon={<Combine size={17} />} text="Combine" open={menu === 'combine'} onOpen={(o) => setMenu(o ? 'combine' : null)} wide>
+          {paints.length < 2 && <p className="vec-muted vec-small">Select two or more shapes (Shift-click) to combine them.</p>}
+          <div className="vec-combine">
+            {COMBINE.map((c) => (
+              <button key={c.mode} className="vec-combine-btn" disabled={paints.length < 2} title={`${c.hint} (${c.pro})`} onClick={() => (doCombine(c.mode), setMenu(null))}>
+                <CombineIcon mode={c.mode} />
+                <span>{c.label}</span>
+                <em>{c.pro}</em>
+              </button>
+            ))}
+          </div>
+          <div className="vec-row vec-wrap">
+            <button className="btn" disabled={!paints.some((n) => n.kind === 'vpath' && n.from?.length)} title="Get the shapes back that this was combined from" onClick={takeApart}>
+              Take apart
+            </button>
+            <button className="btn" disabled={!paints.some((n) => n.strokeWidth && n.strokeColor)} title="Turn the outline (with its ends) into a shape of its own (Outline stroke)" onClick={outlineToShape}>
+              Outline to shape
+            </button>
+          </div>
+          <Slider label="Grow or shrink by" value={grow} min={1} max={40} onChange={setGrow} unit=" px" />
+          <div className="vec-row vec-wrap">
+            <button className="btn" disabled={!paints.length} title="Make it bigger all around, keeping its form (Offset path)" onClick={() => growShrink(grow)}>
+              Grow
+            </button>
+            <button className="btn" disabled={!paints.length} title="Make it smaller all around, keeping its form (Offset path)" onClick={() => growShrink(-grow)}>
+              Shrink
+            </button>
+          </div>
+        </MenuButton>
+        <span className="vec-sep" />
+        <MenuButton label={snapOn ? 'Snapping is on' : 'Snapping is off'} icon={<Magnet size={17} />} active={snapOn} onMain={toggleSnap} open={menu === 'snap'} onOpen={(o) => setMenu(o ? 'snap' : null)} hint={keyHint(keysOf('vector.snap')[0])} wide>
+          <label className="vec-menu-row vec-menu-main">
+            <input type="checkbox" checked={snapOn} onChange={toggleSnap} /> Snap to
+          </label>
+          {SNAP_ROWS.map((r) => (
+            <label key={r.id} className={`vec-menu-row${snapOn ? '' : ' is-off'}`} title={r.hint}>
+              <input type="checkbox" checked={r.id === 'pixels' ? crisp : snapTo[r.id]} onChange={(e) => setSnapKind(r.id, e.target.checked)} /> {r.label}
+              {r.id === 'angles' && (
+                <select className="input vec-mini" aria-label="Angle steps" value={prefs.angleStep} onChange={(e) => update((x) => ({ ...x, angleStep: Number(e.target.value) }))} onClick={(e) => e.stopPropagation()}>
+                  {[5, 10, 15, 22.5, 30, 45, 90].map((a) => (
+                    <option key={a} value={a}>
+                      every {a}°
+                    </option>
+                  ))}
+                </select>
+              )}
+              {r.id === 'grid' && (
+                <input className="input vec-mini" type="number" min={1} max={512} aria-label="Grid size" title="Grid size (px)" value={gs} onChange={(e) => update((x) => ({ ...x, gridSize: Math.max(1, Math.min(512, Number(e.target.value) || 1)) }))} onClick={(e) => e.stopPropagation()} />
+              )}
+            </label>
+          ))}
+          <p className="vec-muted vec-small">Hold Ctrl while dragging to place something freely. Shift always keeps angle steps.</p>
+          <div className="vec-row vec-wrap">
+            <label>
+              <input type="checkbox" checked={guidesShown} onChange={(e) => setGuidesShown(e.target.checked)} /> Show guides
+            </label>
+            <button className="btn vec-small-btn" disabled={!guides.length} onClick={() => update((x) => ({ ...x, guides: [] }))}>
+              Remove all guides
+            </button>
+          </div>
+        </MenuButton>
+        <ToolBtn icon={<Grid3x3 size={17} />} label="Show the grid" keyId="vector.grid" active={gridShown} onClick={() => setGridShown(!gridShown)} />
+        <ToolBtn icon={<RulerIcon size={17} />} label="Show the rulers (drag out of them for guides)" keyId="vector.rulers" active={rulers} onClick={() => setRulers(!rulers)} />
+        <span className="vec-sep" />
+        <button className="vec-zoom" title="Fit the drawing in the view (zoom with the mouse wheel)" onClick={fitArt}>
+          {Math.round(s * 100)}%
+        </button>
+        <span className="vec-sep" />
+        <ToolBtn icon={<LayersIcon size={17} />} label={layersShown && (layersFloat || (sideOpen && tab === 'layers')) ? 'Layers (shown)' : 'Show the layers'} active={layersShown && (layersFloat || (sideOpen && tab === 'layers'))} onClick={() => (layersFloat ? setLayersShown(!layersShown) : sideOpen && tab === 'layers' ? setTab('look') : showLayers())} />
+        <MenuButton label="Bring back lost panels" icon={<LocateFixed size={17} />} onMain={() => setMenu(menu === 'back' ? null : 'back')} open={menu === 'back'} onOpen={(o) => setMenu(o ? 'back' : null)}>
+          <button className="vec-menu-item" onClick={() => (setSideOpen(true), setMenu(null))}>
+            <PanelRightOpen size={14} /> The side panel
+          </button>
+          <button className="vec-menu-item" onClick={() => (setLayersFloat(true), setLayersShown(true), setLayersSpot({ x: Math.max(8, window.innerWidth - 330), y: 120 }), setMenu(null))}>
+            <PictureInPicture2 size={14} /> Layers, floating at the top right
+          </button>
+          <button className="vec-menu-item" onClick={() => (setLayersFloat(false), setLayersShown(true), setSideOpen(true), setTab('layers'), setMenu(null))}>
+            <PanelRightClose size={14} /> Layers, in the side panel
+          </button>
+          <button className="vec-menu-item" onClick={() => (setPreviewOpen(true), setMenu(null))}>
+            <ChevronUp size={14} /> The game-size preview
+          </button>
+        </MenuButton>
+        <ToolBtn icon={sideOpen ? <PanelRightClose size={17} /> : <PanelRightOpen size={17} />} label={sideOpen ? 'Hide the side panel' : 'Show the side panel'} keyId="vector.panel" active={sideOpen} onClick={() => setSideOpen(!sideOpen)} />
+        <span className="vec-spacer" />
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".svg,image/svg+xml"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0]
+            e.target.value = ''
+            if (f) void importFile(f)
+          }}
+        />
+        <button className="btn vec-bar-btn" title="Drawing size, background, import SVG, start over" onClick={() => setDialog('drawing')}>
+          <Frame size={14} /> Drawing
+        </button>
+        <button className="btn btn-primary vec-bar-btn" title="PNG sizes, SVG, Godot, send to other tools" onClick={() => setDialog('export')}>
+          <Download size={14} /> Save as…
+        </button>
+      </div>
+
+      <div className="vec-body">
+        <div className="vec-main">
+          <div className={`vec-stage${rulers ? ' with-rulers' : ''}`}>
+            {rulers && (
+              <>
+                <span className="vec-ruler-corner" />
+                <Ruler axis="x" offset={v.x} scale={s} length={boxRef.current?.clientWidth ?? 2000} onPull={(e) => startGuide(e, 'y', null)} />
+                <Ruler axis="y" offset={v.y} scale={s} length={boxRef.current?.clientHeight ?? 2000} onPull={(e) => startGuide(e, 'x', null)} />
+              </>
+            )}
+            <div className={`vec-canvas${tool === 'select' ? ' guides-live' : ''}`} ref={boxRef} style={artStyle}>
+              <CanvasEditor<VectorNode>
+                scene={d.scene}
+                onChange={onCanvasChange}
+                onUndo={doc.undo}
+                onRedo={doc.redo}
+                canUndo={doc.canUndo}
+                canRedo={doc.canRedo}
+                active={active}
+                tools={tools}
+                nodeTypes={VECTOR_NODE_TYPES}
+                canvas={canvas}
+                apiRef={apiRef}
+                html={overlay}
+                grid={false}
+                fitOnOpen={false}
+                showToolbar={false}
+                resizeBox={resizeBox}
+                rotationSnaps={rotationSnaps}
+                layerScoped
+                ariaLabel="Vector drawing"
+              />
+              {selectionBar}
+              {pointsBar}
+              {msg && (
+                <div className="vec-msg" role="status" onClick={() => setMsg(null)}>
+                  {msg}
+                </div>
+              )}
+              <button className="vec-shortcuts" title="All shortcuts of this tool, and the QuickSelect ring" onPointerDown={stop} onClick={openShortcuts}>
+                <Keyboard size={14} /> Shortcuts
+              </button>
+            </div>
+          </div>
+          <div className={`vec-preview${previewOpen ? '' : ' is-folded'}`} aria-label={T.preview}>
+            <button className="vec-preview-title" aria-expanded={previewOpen} title={previewOpen ? 'Fold the preview away' : 'Show the preview'} onClick={() => setPreviewOpen(!previewOpen)}>
+              {T.preview} {previewOpen ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+            </button>
+            {previewOpen &&
+              (['dark', 'light', 'slot'] as const).map((bg) => (
+                <div key={bg} className={`vec-preview-group vec-preview-${bg}`} title={bg === 'slot' ? 'In an inventory slot' : `On ${bg}`}>
+                  {previews.map((src, i) => (src ? <img key={i} src={src} alt={`${PREVIEW_SIZES[i]} px`} title={`${PREVIEW_SIZES[i]} px`} style={{ width: (PREVIEW_SIZES[i] * d.artboard.width) / Math.max(d.artboard.width, d.artboard.height) }} /> : null))}
+                </div>
+              ))}
+          </div>
+        </div>
+        {sideOpen && (
+          <aside className="vec-side" onPointerDown={stop}>
+            <div className="vec-tabs" role="tablist">
+              {(['look', 'place', 'layers'] as const).map((k) => (
+                <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
+                  {T[k]}
+                </button>
+              ))}
+            </div>
+            <div className="vec-tab-body">{tab === 'look' ? lookTab : tab === 'place' ? placeTab : layersTab}</div>
+          </aside>
+        )}
+      </div>
+
+      {layersFloat && layersShown && (
+        <FloatingPanel title={T.layers} at={layersSpot} onMove={setLayersSpot} onClose={() => setLayersShown(false)} width={300}>
+          <div className="vec-layers vec-float-layers">{layersPanel}</div>
+        </FloatingPanel>
+      )}
+
+      {dialog === 'drawing' && (
+        <Modal onClose={() => setDialog(null)}>
+          <div className="vec-dialog">
+            <h3>{T.artboard}</h3>
+            <div className="vec-row vec-wrap">
+              <label>
+                Width <input className="input vec-num" type="number" min={8} max={8192} value={d.artboard.width} onChange={(e) => setArt({ width: Math.max(8, Math.min(8192, Number(e.target.value) || 8)) })} /> px
+              </label>
+              <label>
+                Height <input className="input vec-num" type="number" min={8} max={8192} value={d.artboard.height} onChange={(e) => setArt({ height: Math.max(8, Math.min(8192, Number(e.target.value) || 8)) })} /> px
+              </label>
+            </div>
+            <div className="vec-row vec-wrap">
+              <span>{T.background}</span>
+              <ColourButton label={T.background} value={d.artboard.bgColor} allowNone onPick={(c) => setArt({ bgColor: c })} />
+              <span className="vec-muted vec-small">None = see-through in the PNG</span>
+            </div>
+            <div className="vec-row">
+              <button className="btn" title="Bring in shapes from an SVG file as editable paths" onClick={() => (setDialog(null), fileRef.current?.click())}>
+                <FileUp size={14} /> Import SVG
+              </button>
+            </div>
+            <div className="vec-row">
+              <button className="vec-link" onClick={() => void backToStart()}>
+                Start over (back to “{T.start}”)
+              </button>
+              <button className="btn btn-primary" onClick={() => setDialog(null)}>
+                Done
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {dialog === 'export' && (
+        <Modal onClose={() => setDialog(null)}>
+          <div className="vec-dialog">
+            <h3>{T.exportTitle}</h3>
+            <p className="vec-muted vec-small">PNG sizes (longest side, see-through background unless you set one under Drawing):</p>
+            <div className="vec-sizes">
+              {EXPORT_SIZES.map((sz) => (
+                <label key={sz} className="vec-size">
+                  <input type="checkbox" checked={sizes.includes(sz)} onChange={(e) => setSizes((x) => (e.target.checked ? [...x, sz].sort((a, b) => a - b) : x.filter((y) => y !== sz)))} /> {sz}
+                </label>
+              ))}
+            </div>
+            <div className="vec-row vec-wrap">
+              <button className="btn btn-primary" disabled={!sizes.length} onClick={() => void savePng()}>
+                {T.png}
+                {sizes.length > 1 ? ` (${sizes.length} sizes, ZIP)` : ''}
+              </button>
+              <button className="btn" onClick={() => void saveSvg()}>
+                {T.svg}
+              </button>
+              <button className="btn" title={T.godotHint} onClick={() => void saveGodot()}>
+                {T.godot}
+              </button>
+              <SendMenu title={title} picture={picture} />
+            </div>
+            <div className="vec-row">
+              <span />
+              <button className="btn" onClick={() => setDialog(null)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </div>
+  )
 }

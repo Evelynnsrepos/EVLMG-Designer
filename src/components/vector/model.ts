@@ -2,9 +2,10 @@ import { newId } from '@/core/model'
 import { createScene, renderOrder, type NodeBase, type Scene, type TextNode } from '@/shared/canvas'
 import { nodeMatrix, pathD, type SubPath } from './paths'
 import { SHAPE_DEFAULTS, shapePath, type ShapeGeometry, type ShapeKind } from './shapes'
+import { strokeParts, strokeStyle, type StrokeLook } from './stroke'
 
 /** How a shape or path is painted. Every field is optional, so older drawings keep their look. */
-export interface Look {
+export interface Look extends StrokeLook {
   fillColor?: string
   /** Second colour of a gradient; none = one colour. */
   fill2Color?: string
@@ -12,12 +13,10 @@ export interface Look {
   gradAngle?: number
   /** Round gradient: first colour in the middle. */
   gradRadial?: boolean
-  strokeColor?: string
-  strokeWidth?: number
-  /** Dashed outline. */
-  strokeDash?: boolean
-  /** Sharp corners and flat ends on the outline (default round). */
-  strokeSharp?: boolean
+  /** Colours between the first and the second one. */
+  gradMid?: GradStop[]
+  /** Where the gradient runs, dragged on the drawing: start x, y and end x, y as parts (0..1) of the shape's box. Round: centre to edge. */
+  gradLine?: [number, number, number, number]
   opacity?: number
   shadow?: boolean
   /** Glow instead of a drop shadow (no offset, all around). */
@@ -25,6 +24,19 @@ export interface Look {
   shadowColor?: string
   /** Shadow or glow size, % of the normal size. */
   shadowSize?: number
+}
+
+/** A middle colour of a gradient; `at` is 0..1 along it. */
+export interface GradStop {
+  id: string
+  at: number
+  color: string
+}
+
+/** Every gradient colour in order as [offset, colour] pairs (first colour, middle ones, second colour). */
+export function gradStops(look: Look): [number, string][] {
+  const mid = [...(look.gradMid ?? [])].sort((a, b) => a.at - b.at).map((m) => [Math.min(1, Math.max(0, m.at)), m.color] as [number, string])
+  return [[0, look.fillColor ?? 'transparent'], ...mid, [1, look.fill2Color ?? 'transparent']]
 }
 
 /** Shared by every node: items with the same group move and get selected together. */
@@ -70,6 +82,12 @@ export const geomOf = (n: PaintNode) => ({ d: nodeD(n), m: nodeMatrix(n), evenod
 
 /** Gradient line (or centre and radius) in the shape's own box. */
 export function gradientGeometry(look: Look, w: number, h: number) {
+  if (look.gradLine) {
+    const [x1, y1, x2, y2] = look.gradLine
+    const start = { x: x1 * w, y: y1 * h }
+    const end = { x: x2 * w, y: y2 * h }
+    return { start, end, centre: start, radius: Math.max(0.5, Math.hypot(end.x - start.x, end.y - start.y)) }
+  }
   const a = ((look.gradAngle ?? 0) * Math.PI) / 180
   const dir = { x: -Math.sin(a), y: Math.cos(a) }
   const half = Math.abs(dir.x) * (w / 2) + Math.abs(dir.y) * (h / 2)
@@ -95,7 +113,28 @@ export interface VectorDoc {
   snap?: boolean
   /** Whole-pixel positions; default on except for logos and app icons. */
   crisp?: boolean
+  /** What things stick to (Snap menu); missing switches use SNAP_DEFAULTS. */
+  snapTo?: Partial<Record<SnapKind, boolean>>
+  /** Angle steps for lines, the pen and turning, in degrees (default 15). */
+  angleStep?: number
+  /** Grid size in drawing pixels (default: a sixteenth of the drawing). */
+  gridSize?: number
+  /** Guide lines dragged out of the rulers. */
+  guides?: GuideLine[]
 }
+
+export interface GuideLine {
+  id: string
+  /** 'x' = an up-and-down line at x = at; 'y' = a left-to-right line at y = at. */
+  axis: 'x' | 'y'
+  at: number
+}
+
+export type SnapKind = 'objects' | 'drawing' | 'points' | 'outlines' | 'guides' | 'angles' | 'gaps' | 'grid'
+
+export const SNAP_DEFAULTS: Record<SnapKind, boolean> = { objects: true, drawing: true, points: true, outlines: false, guides: true, angles: true, gaps: true, grid: false }
+
+export const gridSizeOf = (d: Pick<VectorDoc, 'gridSize' | 'artboard'>) => d.gridSize ?? Math.max(1, Math.round(Math.min(d.artboard.width, d.artboard.height) / 16))
 
 export const createVectorDoc = (): VectorDoc => ({ presetId: null, artboard: { width: 512, height: 512 }, scene: createScene<VectorNode>() })
 
@@ -207,34 +246,62 @@ export function toSvg(d: Pick<VectorDoc, 'artboard' | 'scene'>): string {
         body.push(`<text transform="${tr}" font-family="${esc(textFont(nd))}" font-size="${num(nd.fontSize)}"${style} fill="${esc(nd.textColor ?? '#000000')}">${tspans}</text>`)
         continue
       }
-      const attrs = [`d="${nodeD(nd)}"`, `transform="${tr}"`]
-      if (nd.kind === 'vpath' && nd.evenOdd) attrs.push('fill-rule="evenodd"')
-      const fill = nd.fillColor ?? 'none'
-      if (nd.fill2Color && fill !== 'transparent') {
-        const id = `g${defs.length}`
-        const g = gradientGeometry(nd, nd.width, nd.height)
-        const stops = `<stop offset="0" stop-color="${esc(fill)}"/><stop offset="1" stop-color="${esc(nd.fill2Color)}"/>`
-        defs.push(
-          nd.gradRadial
-            ? `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${num(g.centre.x)}" cy="${num(g.centre.y)}" r="${num(g.radius)}">${stops}</radialGradient>`
-            : `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${num(g.start.x)}" y1="${num(g.start.y)}" x2="${num(g.end.x)}" y2="${num(g.end.y)}">${stops}</linearGradient>`,
-        )
-        attrs.push(`fill="url(#${id})"`)
-      } else attrs.push(`fill="${fill === 'transparent' ? 'none' : esc(fill)}"`)
-      if (nd.strokeWidth && nd.strokeColor) {
-        const join = nd.strokeSharp ? 'miter' : 'round'
-        attrs.push(`stroke="${esc(nd.strokeColor)}" stroke-width="${num(nd.strokeWidth)}" stroke-linejoin="${join}" stroke-linecap="${nd.strokeSharp ? 'butt' : 'round'}"`)
-        if (nd.strokeDash) attrs.push(`stroke-dasharray="${num(nd.strokeWidth * 2)} ${num(nd.strokeWidth * 1.5)}"`)
-      }
-      if (nd.opacity !== undefined && nd.opacity < 1) attrs.push(`opacity="${num(nd.opacity)}"`)
-      if (nd.shadow) {
-        const id = `s${defs.length}`
-        const sh = shadowOf(nd)
-        defs.push(`<filter id="${id}" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="${num(sh.dx)}" dy="${num(sh.dy)}" stdDeviation="${num(sh.blur / 2)}" flood-color="${esc(sh.color)}" flood-opacity="${sh.opacity}"/></filter>`)
-        attrs.push(`filter="url(#${id})"`)
-      }
-      body.push(`<path ${attrs.join(' ')}/>`)
+      body.push(paintSvg(nd, tr, defs))
     }
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${num(w)}" height="${num(h)}" viewBox="0 0 ${num(w)} ${num(h)}">${defs.length ? `<defs>${defs.join('')}</defs>` : ''}${body.join('')}</svg>`
+}
+
+/** One shape or path as SVG: fill, outline (inside/outside, dashes, thinner towards) and line ends, in one group. */
+function paintSvg(nd: ShapeNode | PathNode, tr: string, defs: string[]): string {
+  const d = nodeD(nd)
+  const rule = nd.kind === 'vpath' && nd.evenOdd ? ' fill-rule="evenodd"' : ''
+  const g: string[] = [`transform="${tr}"`]
+  if (nd.opacity !== undefined && nd.opacity < 1) g.push(`opacity="${num(nd.opacity)}"`)
+  if (nd.shadow) {
+    const id = `s${defs.length}`
+    const sh = shadowOf(nd)
+    defs.push(`<filter id="${id}" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="${num(sh.dx)}" dy="${num(sh.dy)}" stdDeviation="${num(sh.blur / 2)}" flood-color="${esc(sh.color)}" flood-opacity="${sh.opacity}"/></filter>`)
+    g.push(`filter="url(#${id})"`)
+  }
+  const out: string[] = []
+  const fill = nd.fillColor ?? 'none'
+  const filled = fill !== 'transparent' && fill !== 'none'
+  if (filled) {
+    let paint = esc(fill)
+    if (nd.fill2Color) {
+      const id = `g${defs.length}`
+      const gg = gradientGeometry(nd, nd.width, nd.height)
+      const stops = gradStops(nd)
+        .map(([at, c]) => (c === 'transparent' ? `<stop offset="${num(at)}" stop-color="#000" stop-opacity="0"/>` : `<stop offset="${num(at)}" stop-color="${esc(c)}"/>`))
+        .join('')
+      defs.push(
+        nd.gradRadial
+          ? `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${num(gg.centre.x)}" cy="${num(gg.centre.y)}" r="${num(gg.radius)}">${stops}</radialGradient>`
+          : `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${num(gg.start.x)}" y1="${num(gg.start.y)}" x2="${num(gg.end.x)}" y2="${num(gg.end.y)}">${stops}</linearGradient>`,
+      )
+      paint = `url(#${id})`
+    }
+    out.push(`<path d="${d}"${rule} fill="${paint}"/>`)
+  }
+  const st = strokeStyle(nd)
+  if (st.width && nd.strokeColor) {
+    const col = esc(nd.strokeColor)
+    const parts = strokeParts(nd, () => d)
+    const lineAttrs = (w: number) =>
+      `fill="none" stroke="${col}" stroke-width="${num(w)}" stroke-linejoin="${st.canvasJoin}" stroke-linecap="${st.canvasCap}"${st.pattern ? ` stroke-dasharray="${st.pattern.map(num).join(' ')}"` : ''}`
+    const closedShape = nd.kind === 'vshape' || nd.paths.every((p) => p.closed)
+    if (parts.lineD) {
+      if (st.align !== 'middle' && closedShape) {
+        const id = `c${defs.length}`
+        // Inside: twice as wide, cut to the shape. Outside: twice as wide, with the shape itself masked away.
+        if (st.align === 'inside') defs.push(`<clipPath id="${id}"><path d="${d}"${rule.replace('fill-rule', 'clip-rule')}/></clipPath>`)
+        else defs.push(`<mask id="${id}" maskUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000"><rect x="-100000" y="-100000" width="200000" height="200000" fill="#fff"/><path d="${d}"${rule} fill="#000"/></mask>`)
+        out.push(`<path d="${parts.lineD}" ${lineAttrs(st.width * 2)} ${st.align === 'inside' ? 'clip-path' : 'mask'}="url(#${id})"/>`)
+      } else out.push(`<path d="${parts.lineD}" ${lineAttrs(st.width)}/>`)
+    }
+    if (parts.taperD) out.push(`<path d="${parts.taperD}" fill="${col}"/>`)
+    for (const e of parts.ends) out.push(e.filled ? `<path d="${e.d}" fill="${col}"/>` : `<path d="${e.d}" fill="none" stroke="${col}" stroke-width="${num(e.line ?? st.width)}" stroke-linejoin="round" stroke-linecap="round"/>`)
+  }
+  return `<g ${g.join(' ')}>${out.join('')}</g>`
 }
