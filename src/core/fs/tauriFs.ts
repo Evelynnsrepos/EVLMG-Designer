@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core'
 import { appDataDir, dirname, documentDir, join, pictureDir } from '@tauri-apps/api/path'
 import { open } from '@tauri-apps/plugin-dialog'
 import * as fs from '@tauri-apps/plugin-fs'
@@ -43,14 +44,15 @@ export class TauriFs implements FileSystem {
   exists(path: string) {
     return fs.exists(path)
   }
-  readText(path: string) {
-    return fs.readTextFile(path)
+  // As bytes: Tauri 3 has no text-file commands any more (Tauri + Chromium test, plans/electron-move-plan.md).
+  async readText(path: string) {
+    return new TextDecoder().decode(await fs.readFile(path))
   }
   async writeTextAtomic(path: string, text: string) {
     await fs.mkdir(await dirname(path), { recursive: true })
     // A unique name per write: two saves of the same file at once must not share (and steal) one temp file.
     const tmp = `${path}.${Math.random().toString(36).slice(2, 10)}.tmp`
-    await fs.writeTextFile(tmp, text)
+    await fs.writeFile(tmp, new TextEncoder().encode(text))
     await fs.rename(tmp, path)
   }
   readBinary(path: string) {
@@ -82,8 +84,9 @@ export class TauriFs implements FileSystem {
     rememberFolder(await dirname(result))
     return result
   }
-  revealInFolder(path: string) {
-    return revealItemInDir(path)
+  async revealInFolder(path: string) {
+    // Tauri 3 (the Linux "Tauri alpha" build) renamed the command; same arguments.
+    await revealItemInDir(path).catch(() => invoke('plugin:opener|reveal_items_in_dir', { paths: [path] }))
   }
   async pickFiles(title: string, extensions: string[]) {
     const result = await open({ multiple: true, title, filters: extensions.length ? [{ name: 'Files', extensions }] : undefined, defaultPath: await startFolder(pictureDir) })

@@ -67,7 +67,8 @@ async function bridgeNativeDrops() {
 
 /** Called once at startup. */
 export function installFileDrop() {
-  if (isTauri() && /linux/i.test(navigator.userAgent)) void bridgeNativeDrops()
+  // Only for WebKitGTK: Chromium (the Tauri alpha build) takes file drops itself.
+  if (isTauri() && /linux/i.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent)) void bridgeNativeDrops()
   // Allow dropping files anywhere, instead of the page turning into the dropped file.
   window.addEventListener('dragover', (e) => {
     if (e.dataTransfer?.types.includes('Files')) e.preventDefault()
