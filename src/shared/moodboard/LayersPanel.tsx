@@ -98,6 +98,8 @@ export interface LayersPanelProps {
   /** Extra class names and buttons per layer and item (the Card Designer marks what is on every card). */
   layerClass?(layer: Layer): string
   itemClass?(node: MoodNode): string
+  /** A small picture of an item, shown instead of its kind icon. */
+  itemPreview?(node: MoodNode): ReactNode
   itemActions?(node: MoodNode): ReactNode
   /** Shown under a layer's items (the Card Designer's + to add something to that layer). */
   layerFooter?(layer: Layer): ReactNode
@@ -266,7 +268,7 @@ export function LayersPanel(p: LayersPanelProps) {
                       e.preventDefault()
                     }}
                   >
-                    <Icon size={14} className="moodboard-item-icon" />
+                    {p.itemPreview?.(n) ?? <Icon size={14} className="moodboard-item-icon" />}
                     <span className="moodboard-item-name">{itemLabel(n)}</span>
                     <span className="moodboard-row-actions">
                       <RowButton label={n.locked ? LAYER_TEXT.unlock : LAYER_TEXT.lock} on={!!n.locked} onClick={() => p.onChange((s) => updateNode(s, n.id, { locked: !n.locked || undefined }))} icon={n.locked ? Lock : LockOpen} />
