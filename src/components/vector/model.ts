@@ -1,6 +1,7 @@
 import { newId } from '@/core/model'
 import { createScene, renderOrder, type NodeBase, type Scene, type TextNode } from '@/shared/canvas'
 import { nodeMatrix, pathD, type SubPath } from './paths'
+import type { Repeat, Repeating } from './repeat'
 import { SHAPE_DEFAULTS, shapePath, type ShapeGeometry, type ShapeKind } from './shapes'
 import { strokeParts, strokeStyle, type StrokeLook } from './stroke'
 
@@ -40,7 +41,7 @@ export function gradStops(look: Look): [number, string][] {
 }
 
 /** Shared by every node: items with the same group move and get selected together. */
-interface Grouped {
+interface Grouped extends Repeating {
   groupId?: string
 }
 
@@ -121,6 +122,8 @@ export interface VectorDoc {
   gridSize?: number
   /** Guide lines dragged out of the rulers. */
   guides?: GuideLine[]
+  /** Mirror while drawing: everything drawn gets live copies around the drawing's middle. */
+  symmetry?: Omit<Repeat, 'cx' | 'cy'>
 }
 
 export interface GuideLine {

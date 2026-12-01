@@ -20,11 +20,13 @@ import {
   FlipHorizontal2,
   FlipVertical2,
   Frame,
+  Grid2x2,
   Grid3x3,
   Group as GroupIcon,
   Hand,
   Keyboard,
   Layers as LayersIcon,
+  LayoutGrid,
   LocateFixed,
   Magnet,
   MousePointer2,
@@ -38,10 +40,12 @@ import {
   Shapes,
   Slash,
   Spline,
+  Sun,
   Trash2,
   Type,
   Undo2,
   Ungroup,
+  Unlink,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { safeFileName, saveBinaryFile, saveTextFile } from '@/core/export'
@@ -104,6 +108,7 @@ import { applyMatrix, mapPaths, nodeMatrix, pathD, removeAnchor, toggleSmooth, t
 import { buildTargets, snapMove, snapPoint, snapResize, type Guide, type SnapPrefs, type SnapTargets } from './snap'
 import { END_KINDS, endsOf, hasOpenLine, samplePath, strokeStyle, taperD, type DashKind, type EndKind, type LineCap, type LineJoin, type StrokeAlign, type Taper } from './stroke'
 import { importSvg } from './svgImport'
+import { syncRepeats, withCopies, type Repeat, type RepeatKind } from './repeat'
 import { combineNodes, expandGroups, eyedropperTool, gradientTool, lineTool, lookOf, pathNode, penTool, pencilTool, pointsTool, shapeBuilderTool, vectorSelectTool, withPaths, type PointPick, type Snapper } from './tools'
 import { ColourButton, CombineIcon, EndIcon, GradientEditor, MenuButton, NumBox, Ruler, Seg, ShapeIcon, Slider } from './ui'
 import { VECTOR_NODE_TYPES } from './nodeTypes'
@@ -162,6 +167,37 @@ const COMBINE: { mode: CombineMode; label: string; pro: string; hint: string }[]
 ]
 
 type Tab = 'look' | 'place' | 'layers'
+
+const REPEAT_KINDS: { id: RepeatKind; label: string; title: string }[] = [
+  { id: 'mirror-x', label: 'Left and right', title: 'A mirrored copy on the other side of the middle line' },
+  { id: 'mirror-y', label: 'Top and bottom', title: 'A mirrored copy below or above the middle line' },
+  { id: 'mirror-4', label: 'Four ways', title: 'Mirrored left and right and top and bottom' },
+  { id: 'around', label: 'Around the middle', title: 'Copies turned around a centre, like sun rays or petals (radial)' },
+  { id: 'grid', label: 'In a grid', title: 'Copies in rows and columns' },
+]
+
+/** Dashed lines that show where symmetry mirrors or turns things. */
+function SymmetryLines({ r, cx, cy, scale }: { r: Pick<Repeat, 'kind' | 'count' | 'mirror'>; cx: number; cy: number; scale: number }) {
+  if (r.kind === 'grid') return null
+  const far = 1e5
+  const angles = r.kind === 'mirror-x' ? [90] : r.kind === 'mirror-y' ? [0] : r.kind === 'mirror-4' ? [0, 90] : []
+  const n = Math.max(2, Math.round(r.count ?? 6))
+  const rays = r.kind === 'around' ? Array.from({ length: n }, (_, k) => -90 + (360 * k) / n + (r.mirror ? 180 / n : 0)) : []
+  const w = 1.2 / scale
+  const dash = `${6 / scale} ${4 / scale}`
+  return (
+    <svg className="vec-overlay" aria-hidden>
+      {angles.map((a) => {
+        const [dx, dy] = [Math.cos((a * Math.PI) / 180) * far, Math.sin((a * Math.PI) / 180) * far]
+        return <line key={a} x1={cx - dx} y1={cy - dy} x2={cx + dx} y2={cy + dy} stroke="#7950f2" strokeWidth={w} strokeDasharray={dash} />
+      })}
+      {rays.map((a) => (
+        <line key={a} x1={cx} y1={cy} x2={cx + Math.cos((a * Math.PI) / 180) * far} y2={cy + Math.sin((a * Math.PI) / 180) * far} stroke="#7950f2" strokeWidth={w} strokeDasharray={dash} />
+      ))}
+      <circle cx={cx} cy={cy} r={4 / scale} fill="#7950f2" />
+    </svg>
+  )
+}
 
 /** Per-person view choices (which tab, panels, rulers): kept in this browser, never in the file. */
 function remembered<V>(key: string, fallback: V): V {
@@ -265,6 +301,15 @@ function PointsOverlay({ node, picked, scale }: { node: PathNode; picked: PointP
   )
 }
 
+/** Live mirror and repeat copies follow their shapes after every change. */
+function synced(x: VectorDoc): VectorDoc {
+  const scene = syncRepeats(x.scene)
+  return scene === x.scene ? x : { ...x, scene }
+}
+
+/** Tools that draw something new; with symmetry on, their preview shows the copies too. */
+const DRAWING_TOOLS = new Set(['shape', 'line', 'pen', 'pencil'])
+
 /** Copied items, shared by every Vector drawing in this window. */
 let clipboard: VectorNode[] = []
 
@@ -311,6 +356,7 @@ export default function View({ documentId, active }: PanelProps) {
   const [gridShown, setGridShown] = useRemembered('grid', false)
   const [guidesShown, setGuidesShown] = useRemembered('guides', true)
   const [previewOpen, setPreviewOpen] = useRemembered('preview', true)
+  const [symKind, setSymKind] = useRemembered<RepeatKind>('symKind', 'mirror-x')
   const [layersSpot, setLayersSpot] = useSpot('vector.layersSpot', () => ({ x: Math.max(8, window.innerWidth - 330), y: 120 }))
   const lastTweak = useRef(0)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -341,11 +387,11 @@ export default function View({ documentId, active }: PanelProps) {
   crispRef.current = crisp
 
   /** Changes the document; quick slider moves merge into the last undo step. */
-  const update = (fn: (x: VectorDoc) => VectorDoc) => doc.update(fn)
+  const update = (fn: (x: VectorDoc) => VectorDoc) => doc.update((x) => synced(fn(x)))
   const tweak = (fn: (x: VectorDoc) => VectorDoc) => {
     // oxlint-disable-next-line react/purity -- runs on input events, not while rendering
     const now = Date.now()
-    doc.update(fn, { undoable: now - lastTweak.current > 800 })
+    doc.update((x) => synced(fn(x)), { undoable: now - lastTweak.current > 800 })
     lastTweak.current = now
   }
 
@@ -435,7 +481,7 @@ export default function View({ documentId, active }: PanelProps) {
       canvas.setSelection([id])
       canvas.setToolId('select')
     }
-    return [
+    const list: CanvasTool<VectorNode>[] = [
       vectorSelectTool({ snapper: snapVia, onEditPoints: (id) => editPoints(id) }),
       { ...handTool, keyId: 'vector.hand' },
       shapeTool(snapVia),
@@ -476,6 +522,35 @@ export default function View({ documentId, active }: PanelProps) {
         snapper: snapVia,
       }),
     ]
+    // With symmetry on, drawing tools show the copies in their preview: their canvas gets a setDraft that adds them.
+    const views = new WeakMap<CanvasApi<VectorNode>, CanvasApi<VectorNode>>()
+    const viewOf = (api: CanvasApi<VectorNode>) => {
+      let v = views.get(api)
+      if (!v) {
+        v = new Proxy(api, {
+          get(target, key) {
+            if (key !== 'setDraft') return Reflect.get(target, key)
+            return (nodes: VectorNode[] | null) => {
+              const cur = live.current.d
+              target.setDraft(nodes && cur?.symmetry ? withCopies(nodes, cur.symmetry, cur.artboard.width / 2, cur.artboard.height / 2) : nodes)
+            }
+          },
+        })
+        views.set(api, v)
+      }
+      return v
+    }
+    return list.map((t) =>
+      DRAWING_TOOLS.has(t.id)
+        ? {
+            ...t,
+            pointerDown: t.pointerDown && ((e, api) => t.pointerDown!(e, viewOf(api))),
+            hover: t.hover && ((e, api) => t.hover!(e, viewOf(api))),
+            keyDown: t.keyDown && ((e, api) => t.keyDown!(e, viewOf(api))),
+            deactivate: t.deactivate && ((api) => t.deactivate!(viewOf(api))),
+          }
+        : t,
+    )
     // Everything is read through refs and stable setters.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -574,6 +649,15 @@ export default function View({ documentId, active }: PanelProps) {
   }, [scene, art, previewOpen])
   // A finished resize or turn clears the snap lines.
   useEffect(() => setSnapUi(null), [scene])
+  // A click on a live copy picks its shape: the copies follow the shape, so that is the one to change.
+  const selection = canvas.selection
+  const setSelection = canvas.setSelection
+  useEffect(() => {
+    if (!scene) return
+    const byId = new Map(scene.nodes.map((n) => [n.id, n]))
+    if (!selection.some((id) => byId.get(id)?.linked)) return
+    setSelection([...new Set(selection.map((id) => byId.get(id)?.linked?.from ?? id))])
+  }, [selection, scene, setSelection])
 
   // QuickSelect (hold Q): every Vector action; pick and order the ring in this tool's shortcuts window.
   const wheel = useRef<{ actions: HotAction[]; size?: { label: string; smaller(): void; bigger(): void }; sliders: () => import('@/shared/hotwheel').HotSlider[] }>({ actions: [], sliders: () => [] })
@@ -781,6 +865,87 @@ export default function View({ documentId, active }: PanelProps) {
   }
   const ungroup = () => setScene((s) => updateNodes(s, selIds, (n) => ({ ...n, groupId: undefined })))
   const grouped = sel.some((n) => n.groupId)
+
+  // ---------- mirror and repeat ----------
+
+  const repeatOf: Repeat | undefined = sel.length === 1 ? first?.repeat : undefined
+  const setSymmetry = (kind: RepeatKind | undefined) => {
+    if (kind) setSymKind(kind)
+    update((x) => ({ ...x, symmetry: kind ? { count: 6, ...x.symmetry, kind } : undefined }))
+  }
+  /** Gives the selected shapes live copies (or changes them); undefined removes the copies. */
+  const setRepeat = (fn: (r: Repeat | undefined, n: VectorNode) => Repeat | undefined) => update((x) => ({ ...x, scene: updateNodes(x.scene, selIds, (n) => (n.linked ? n : ({ ...n, repeat: fn(n.repeat, n) } as VectorNode))) }))
+  const tweakRepeat = (p: Partial<Repeat>) => tweak((x) => ({ ...x, scene: updateNodes(x.scene, selIds, (n) => (n.repeat ? ({ ...n, repeat: { ...n.repeat, ...p } } as VectorNode) : n)) }))
+  const startRepeat = (kind: RepeatKind) =>
+    setRepeat((r, n) => {
+      const b = apiRef.current?.getWorldBounds(n.id)
+      const gap = Math.max(4, Math.round(Math.min(d.artboard.width, d.artboard.height) / 32))
+      return { cx: d.artboard.width / 2, cy: d.artboard.height / 2, count: 6, cols: 3, rows: 1, stepX: Math.round((b?.width ?? 32) + gap), stepY: Math.round((b?.height ?? 32) + gap), ...r, kind }
+    })
+  const makeSeparate = () => setRepeat(() => undefined)
+  const removeCopies = () => {
+    setScene((sc) => ({ ...sc, nodes: sc.nodes.filter((n) => !(n.linked && selIds.includes(n.linked.from))).map((n) => (selIds.includes(n.id) ? ({ ...n, repeat: undefined } as VectorNode) : n)) }))
+  }
+
+  const repeatSection = (
+    <>
+      <h3>Mirror and repeat</h3>
+      {!repeatOf ? (
+        <>
+          <div className="vec-repeat-picks">
+            {REPEAT_KINDS.map((k) => (
+              <button key={k.id} className="btn vec-small-btn" title={`${k.title}. The copies stay linked: change the shape and they follow.`} onClick={() => startRepeat(k.id)}>
+                {k.id === 'mirror-x' ? <FlipHorizontal2 size={14} /> : k.id === 'mirror-y' ? <FlipVertical2 size={14} /> : k.id === 'mirror-4' ? <Grid2x2 size={14} /> : k.id === 'around' ? <Sun size={14} /> : <LayoutGrid size={14} />} {k.label}
+              </button>
+            ))}
+          </div>
+        </>
+      ) : (
+        <>
+          <select className="input" aria-label="How to repeat" value={repeatOf.kind} onChange={(e) => startRepeat(e.target.value as RepeatKind)}>
+            {REPEAT_KINDS.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.label}
+              </option>
+            ))}
+          </select>
+          {repeatOf.kind === 'around' && (
+            <>
+              <Slider label="How many" value={repeatOf.count ?? 6} min={2} max={24} onChange={(v) => tweakRepeat({ count: v })} />
+              <label className="vec-row vec-wrap">
+                <input type="checkbox" checked={!!repeatOf.mirror} onChange={(e) => setRepeat((r) => r && { ...r, mirror: e.target.checked })} /> Mirror each slice too (kaleidoscope)
+              </label>
+            </>
+          )}
+          {repeatOf.kind === 'grid' ? (
+            <div className="vec-row vec-wrap">
+              <NumBox label="Across" title="Columns" value={repeatOf.cols ?? 3} onSet={(v) => tweakRepeat({ cols: Math.max(1, Math.min(50, Math.round(v))) })} />
+              <NumBox label="Down" title="Rows" value={repeatOf.rows ?? 1} onSet={(v) => tweakRepeat({ rows: Math.max(1, Math.min(50, Math.round(v))) })} />
+              <NumBox label="Every X" title="Distance between columns (px)" value={repeatOf.stepX ?? 0} onSet={(v) => tweakRepeat({ stepX: v })} />
+              <NumBox label="Every Y" title="Distance between rows (px)" value={repeatOf.stepY ?? 0} onSet={(v) => tweakRepeat({ stepY: v })} />
+            </div>
+          ) : (
+            <div className="vec-row vec-wrap">
+              <NumBox label="Centre X" value={repeatOf.cx} onSet={(v) => tweakRepeat({ cx: v })} />
+              <NumBox label="Y" value={repeatOf.cy} onSet={(v) => tweakRepeat({ cy: v })} />
+              <button className="btn vec-small-btn" title="Put the centre in the middle of the drawing" onClick={() => tweakRepeat({ cx: d.artboard.width / 2, cy: d.artboard.height / 2 })}>
+                Middle
+              </button>
+            </div>
+          )}
+          <p className="vec-muted vec-small">Change the shape and its copies follow. A click on a copy picks the shape.</p>
+          <div className="vec-row vec-wrap">
+            <button className="btn vec-small-btn" title="The copies become normal shapes you can change one by one" onClick={makeSeparate}>
+              <Unlink size={14} /> Make separate
+            </button>
+            <button className="btn vec-small-btn" onClick={removeCopies}>
+              Remove copies
+            </button>
+          </div>
+        </>
+      )}
+    </>
+  )
   const remove = () => {
     setScene((s) => deleteNodes(s, selIds))
     canvas.setSelection([])
@@ -927,6 +1092,7 @@ export default function View({ documentId, active }: PanelProps) {
     else if (isShortcut(e, 'vector.grid')) setGridShown(!gridShown)
     else if (isShortcut(e, 'vector.rulers')) setRulers(!rulers)
     else if (isShortcut(e, 'vector.panel')) setSideOpen(!sideOpen)
+    else if (isShortcut(e, 'vector.symmetry')) setSymmetry(d.symmetry ? undefined : symKind)
     else if (mod && k === 'c') copy()
     else if (mod && k === 'x') {
       copy()
@@ -964,14 +1130,18 @@ export default function View({ documentId, active }: PanelProps) {
     doc.update(
       (x) => {
         const next = r(x.scene)
-        if (!crispRef.current) return { ...x, scene: next }
         const before = new Map(x.scene.nodes.map((n) => [n.id, n]))
+        // Mirror while drawing: what was just drawn gets its live copies.
+        const sym = x.symmetry
         const nodes = next.nodes.map((n) => {
-          if (before.get(n.id) === n || !isPaint(n)) return n
-          const c = { ...n, x: Math.round(n.x), y: Math.round(n.y) }
+          if (before.get(n.id) === n) return n
+          let c = n
+          if (sym && !before.has(n.id) && !n.linked && !n.repeat && n.kind !== 'text') c = { ...c, repeat: { ...sym, cx: x.artboard.width / 2, cy: x.artboard.height / 2 } }
+          if (!crispRef.current || !isPaint(c)) return c
+          c = { ...c, x: Math.round(c.x), y: Math.round(c.y) }
           return c.kind === 'vshape' ? { ...c, width: Math.max(1, Math.round(c.width)), height: Math.max(1, Math.round(c.height)) } : c
         })
-        return { ...x, scene: { ...next, nodes } }
+        return synced({ ...x, scene: { ...next, nodes } })
       },
       o,
     )
@@ -1111,6 +1281,8 @@ export default function View({ documentId, active }: PanelProps) {
                 </svg>
               )
             })}
+        {d.symmetry && <SymmetryLines r={d.symmetry} cx={d.artboard.width / 2} cy={d.artboard.height / 2} scale={s} />}
+        {!d.symmetry && repeatOf && <SymmetryLines r={repeatOf} cx={repeatOf.cx} cy={repeatOf.cy} scale={s} />}
         {ed && <PointsOverlay node={ed} picked={picked} scale={api.viewport.scale} />}
       </>
     )
@@ -1184,6 +1356,11 @@ export default function View({ documentId, active }: PanelProps) {
       {grouped && (
         <button className="vec-tool" title="Ungroup (Ctrl+Shift+G)" aria-label="Ungroup" onClick={ungroup}>
           <Ungroup size={16} />
+        </button>
+      )}
+      {repeatOf && (
+        <button className="btn vec-small-btn" title="The copies become normal shapes you can change one by one" onClick={makeSeparate}>
+          <Unlink size={14} /> Make separate
         </button>
       )}
       <button className="vec-tool" title="Mirror left to right" aria-label="Mirror left to right" onClick={() => flip('x')}>
@@ -1511,7 +1688,8 @@ export default function View({ documentId, active }: PanelProps) {
               <AlignVerticalSpaceAround size={16} />
             </button>
           </div>
-          <h3>Mirror and group</h3>
+          {repeatSection}
+          <h3>Flip and group</h3>
           <div className="vec-row vec-wrap">
             <button className="btn" onClick={() => flip('x')}>
               <FlipHorizontal2 size={14} /> Left to right
@@ -1680,6 +1858,37 @@ export default function View({ documentId, active }: PanelProps) {
             </button>
           </div>
         </MenuButton>
+        <MenuButton
+          label={d.symmetry ? 'Symmetry is on: what you draw gets mirrored copies' : 'Symmetry: mirror what you draw'}
+          icon={<FlipHorizontal2 size={17} />}
+          active={!!d.symmetry}
+          onMain={() => setSymmetry(d.symmetry ? undefined : symKind)}
+          open={menu === 'sym'}
+          onOpen={(o) => setMenu(o ? 'sym' : null)}
+          hint={keyHint(keysOf('vector.symmetry')[0])}
+          wide
+        >
+          <p className="vec-muted vec-small">Everything you draw now gets live mirrored copies around the middle of the drawing. Change a shape and its copies follow.</p>
+          <div className="vec-menu-list" role="radiogroup" aria-label="Symmetry">
+            <button role="radio" aria-checked={!d.symmetry} className={`vec-menu-item${d.symmetry ? '' : ' on'}`} onClick={() => setSymmetry(undefined)}>
+              Off
+            </button>
+            {REPEAT_KINDS.filter((k) => k.id !== 'grid').map((k) => (
+              <button key={k.id} role="radio" aria-checked={d.symmetry?.kind === k.id} className={`vec-menu-item${d.symmetry?.kind === k.id ? ' on' : ''}`} title={k.title} onClick={() => setSymmetry(k.id)}>
+                {k.label}
+              </button>
+            ))}
+          </div>
+          {d.symmetry?.kind === 'around' && (
+            <>
+              <Slider label="How many" value={d.symmetry.count ?? 6} min={2} max={24} onChange={(v) => tweak((x) => ({ ...x, symmetry: x.symmetry && { ...x.symmetry, count: v } }))} />
+              <label className="vec-menu-row">
+                <input type="checkbox" checked={!!d.symmetry.mirror} onChange={(e) => update((x) => ({ ...x, symmetry: x.symmetry && { ...x.symmetry, mirror: e.target.checked } }))} /> Mirror each slice too (kaleidoscope)
+              </label>
+            </>
+          )}
+          <p className="vec-muted vec-small">Things you already drew keep their copies. To add copies to them, use Mirror and repeat in the Place tab.</p>
+        </MenuButton>
         <ToolBtn icon={<Grid3x3 size={17} />} label="Show the grid" keyId="vector.grid" active={gridShown} onClick={() => setGridShown(!gridShown)} />
         <ToolBtn icon={<RulerIcon size={17} />} label="Show the rulers (drag out of them for guides)" keyId="vector.rulers" active={rulers} onClick={() => setRulers(!rulers)} />
         <span className="vec-sep" />
@@ -1715,9 +1924,7 @@ export default function View({ documentId, active }: PanelProps) {
             if (f) void importFile(f)
           }}
         />
-        <button className="btn vec-bar-btn" title="Drawing size, background, import SVG, start over" onClick={() => setDialog('drawing')}>
-          <Frame size={14} /> Drawing
-        </button>
+        <ToolBtn icon={<Frame size={17} />} label="Drawing: size, background, import SVG, start over" onClick={() => setDialog('drawing')} />
         <button className="btn btn-primary vec-bar-btn" title="PNG sizes, SVG, Godot, send to other tools" onClick={() => setDialog('export')}>
           <Download size={14} /> Save as…
         </button>

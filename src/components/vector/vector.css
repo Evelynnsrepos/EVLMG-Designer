@@ -830,3 +830,16 @@
 .vec-layers .moodboard-layers-head > button:last-child {
   display: none;
 }
+.vec-menu-list {
+  display: flex;
+  flex-direction: column;
+}
+.vec-menu-item.on {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+}
+.vec-repeat-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
