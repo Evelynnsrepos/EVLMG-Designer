@@ -49,6 +49,7 @@ export const SHORTCUT_GROUPS = [
       { id: 'vector.hand', label: 'Hand (pan; or hold Space)', keys: ['h'] },
       { id: 'vector.eyedropper', label: 'Eyedropper (take a look)', keys: ['i'] },
       { id: 'vector.gradient', label: 'Gradient (drag where the colours run)', keys: ['g'] },
+      { id: 'vector.symmetry', label: 'Symmetry (mirror while drawing) on / off', keys: ['shift+m'] },
       { id: 'vector.snap', label: 'Snapping on / off', keys: ['shift+s'] },
       { id: 'vector.grid', label: 'Show the grid', keys: ['shift+g'] },
       { id: 'vector.rulers', label: 'Show the rulers', keys: ['shift+r'] },
