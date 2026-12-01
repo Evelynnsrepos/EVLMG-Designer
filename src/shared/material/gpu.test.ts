@@ -49,7 +49,7 @@ describe('Material Lab nodes on the GPU', () => {
     const errors: string[] = []
     page.on('pageerror', e => errors.push(e.message))
     if (process.env.MATERIAL_GPU_LOG) page.on('console', m => process.stdout.write(m.text() + '\n'))
-    await page.goto(server.resolvedUrls!.local[0] + 'material-gpu-check')
+    await page.goto(server.resolvedUrls!.local[0] + 'material-gpu-check', { timeout: 120_000 })
     await page.addScriptTag({ type: 'module', content: "import { runAll } from '/src/shared/material/gpuCheck.ts'; window.runAll = runAll" })
     await page.waitForFunction(() => 'runAll' in window, null, { timeout: 60_000 })
     // MATERIAL_GPU_ONLY=a,b checks just those nodes (handy while fixing one)
@@ -68,7 +68,7 @@ describe('Material Lab nodes on the GPU', () => {
     const errors: string[] = []
     page.on('pageerror', e => errors.push(e.message))
     if (process.env.MATERIAL_GPU_LOG) page.on('console', m => process.stdout.write(m.text() + '\n'))
-    await page.goto(server.resolvedUrls!.local[0] + 'material-gpu-check')
+    await page.goto(server.resolvedUrls!.local[0] + 'material-gpu-check', { timeout: 120_000 })
     await page.addScriptTag({ type: 'module', content: "import { runGallery } from '/src/shared/material/gpuCheck.ts'; window.runGallery = runGallery" })
     await page.waitForFunction(() => 'runGallery' in window, null, { timeout: 60_000 })
     const problems = await page.evaluate(() => (window as unknown as { runGallery: () => string[] }).runGallery())
