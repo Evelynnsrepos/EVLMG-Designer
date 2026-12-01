@@ -157,7 +157,7 @@ Grab the file for your system from the
 |---|---|
 | 🪟 Windows | `*_x64-setup.exe` |
 | 🍎 macOS (Apple Silicon and Intel) | `*_universal.dmg` (read [Mac](#mac) below first) |
-| 🐧 Linux, **recommended** | The **Tauri alpha** files, `*Alpha*.AppImage` or `*Alpha*.flatpak` (see below) |
+| 🐧 Linux, **recommended** | The **Tauri alpha** file, `*Alpha*.AppImage` (see below) |
 | 🐧 Linux | `*.AppImage` (any distro), `*.deb`, or `*.flatpak` (any distro with Flatpak, NixOS too) |
 
 > [!NOTE]
@@ -166,9 +166,10 @@ Grab the file for your system from the
 
 **Tauri alpha (Linux):** the same app on Tauri 3 with its own built-in Chromium instead of the system's web view.
 Drawing, QuickSelect and the glass look run smoother and without the Linux graphics glitches. Tauri 3 is still an
-alpha, so it may be unstable, but it runs better in our testing. It installs next to the normal version as
-"Eve.Lopment Games Designer (Tauri alpha)", keeps its own settings, opens the same project folders, and only
-updates to newer alpha builds. The download is bigger because Chromium comes with it.
+alpha, so it may be unstable, but it runs better in our testing. It runs next to the normal version as
+"Eve.Lopment Games Designer (Tauri alpha)", keeps its own settings and opens the same project folders.
+The download is bigger because Chromium comes with it. It needs GTK 4 (every current distro has it); on NixOS
+start it with `appimage-run`. A Flatpak of the alpha comes later.
 
 **Updates:** from version 0.35 on, the start screen tells you when a new version is out. On Windows, macOS and the AppImage one click installs it; the Flatpak updates through your Software app or `flatpak update`. Settings > General > Updates turns the check off.
 
