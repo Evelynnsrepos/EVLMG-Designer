@@ -45,10 +45,7 @@ import { useBrushLibrary } from './library'
 import {
   newLayer,
   nextLayerName,
-  paperMode,
-  withPaper,
   type InputPoint,
-  type PaperMode,
   type SketchDoc,
   type SketchLayer,
   type SymmetryMode,
@@ -74,7 +71,7 @@ import { outlineInto, outlineReach, type OutlineSettings } from './outline'
 import { LayersPanel, type LayerHost } from './LayersPanel'
 import { SelectionBar, SelectionMaskView, SelectionOutline } from './SelectionTools'
 import { useSelector } from './selector'
-import { copyPixels } from './clipboard'
+import { copiedPixels, copyPixels } from './clipboard'
 import { TurnAgainNote, TransformBar, TransformOverlay } from './TransformTools'
 import { useTransformer } from './transformer'
 import { pngOf } from './encode'
@@ -98,7 +95,7 @@ import { flipAbout, pinch, rotateAbout, toDocPoint, viewMatrix, zoomAbout, type 
 // Sketch Pro: canvas, time-lapse and files.
 import { useSketchFiles } from './files/SketchFiles'
 // Sketch Pro: text layers (feat/sketch-text)
-import { Keyboard, Lamp, Layers as LayersIcon, LocateFixed, PanelRightClose, PictureInPicture2, Type } from 'lucide-react'
+import { ClipboardPaste, Copy, Keyboard, Scissors, Lamp, Layers as LayersIcon, LocateFixed, PanelRightClose, PictureInPicture2, Type } from 'lucide-react'
 import { useImportedFonts } from './fonts'
 import { TextBoxes, TextPanel } from './TextPanel'
 import { useTextLayers, useTextTool } from './textLayers'
@@ -223,11 +220,6 @@ const UI = {
   alphaLock: 'Alpha lock: paint only on existing pixels',
   clip: 'Clipping mask: show only on the layer below',
   rename: 'Rename layer',
-  background: 'Background',
-  transparent: 'Transparent',
-  solid: 'Solid',
-  blurred: 'Blurred',
-  paperColor: 'Paper colour (with Blurred: its tint)',
   color: 'Color',
   saving: 'Saving…',
 }
@@ -244,48 +236,6 @@ function appBackground(): string {
   return c.fillStyle.startsWith('#') ? c.fillStyle : '#000000'
 }
 
-const wallpapers = new Map<string, HTMLImageElement>()
-
-/**
- * Draw's Blurred paper as one picture the size of the view: the app background and wallpaper (projectTheme.tsx puts
- * them in CSS variables) where they sit behind the view, blurred and tinted. Made again only when those change; the
- * GPU draws it under the drawing inside the canvas outline, in the same canvas (no extra page layer to flicker).
- * Returns the key it was made for, or null while the wallpaper image is still loading.
- */
-function paperPicture(c: HTMLCanvasElement, w: number, h: number, dpr: number, at: DOMRect, tint: string, loaded: () => void): string | null {
-  const css = getComputedStyle(document.documentElement)
-  const url = /url\("?(.*?)"?\)/.exec(css.getPropertyValue('--wallpaper-image'))?.[1]
-  const blur = parseFloat(css.getPropertyValue('--wallpaper-blur')) || 0
-  const bg = css.getPropertyValue('--bg').trim() || '#000000'
-  let img = url ? wallpapers.get(url) : undefined
-  if (url && !img) {
-    img = new Image()
-    img.onload = loaded
-    img.src = url
-    wallpapers.set(url, img)
-  }
-  const ready = !img || (img.complete && img.naturalWidth > 0)
-  const key = `${w}x${h}@${dpr}|${at.left},${at.top}|${innerWidth}x${innerHeight}|${bg}|${url}|${blur}|${tint}|${ready}`
-  c.width = Math.max(1, Math.round(w * dpr))
-  c.height = Math.max(1, Math.round(h * dpr))
-  const g = c.getContext('2d')!
-  g.fillStyle = bg
-  g.fillRect(0, 0, c.width, c.height)
-  if (img && ready) {
-    // The wallpaper covers the window; this view shows the part of it behind the view.
-    const s = Math.max(innerWidth / img.naturalWidth, innerHeight / img.naturalHeight)
-    const iw = img.naturalWidth * s
-    const ih = img.naturalHeight * s
-    g.filter = `blur(${(blur + 18) * dpr}px)`
-    g.drawImage(img, ((innerWidth - iw) / 2 - at.left) * dpr, ((innerHeight - ih) / 2 - at.top) * dpr, iw * dpr, ih * dpr)
-    g.filter = 'none'
-  }
-  g.globalAlpha = 0.3
-  g.fillStyle = tint
-  g.fillRect(0, 0, c.width, c.height)
-  g.globalAlpha = 1
-  return key
-}
 
 const UI_SIGNS = localized(
   {
@@ -326,6 +276,9 @@ const TOOLS: { id: Tool; icon: LucideIcon; label: string; key: string }[] = [
 /** Icons for the QuickSelect bubbles (the glass look shows these instead of words). Actions without one keep their name. */
 const ACTION_ICON: Partial<Record<ActionId, LucideIcon>> = {
   undo: Undo2,
+  copy: Copy,
+  cut: Scissors,
+  paste: ClipboardPaste,
   redo: Redo2,
   rotateLeft: RotateCcw,
   rotateRight: RotateCw,
@@ -429,8 +382,9 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
   const update = (fn: (d: SketchDoc) => SketchDoc) =>
     save((d) => {
       const next = fn(d)
-      const docChanged = next.guide !== d.guide || next.backgroundColor !== d.backgroundColor || next.frosted !== d.frosted
-      const doc = docChanged ? { before: { guide: d.guide, backgroundColor: d.backgroundColor, frosted: d.frosted }, after: { guide: next.guide, backgroundColor: next.backgroundColor, frosted: next.frosted } } : undefined
+      const fields = (x: SketchDoc) => ({ guide: x.guide, backgroundColor: x.backgroundColor, paperColor: x.paperColor, frosted: x.frosted })
+      const docChanged = next.guide !== d.guide || next.backgroundColor !== d.backgroundColor || next.paperColor !== d.paperColor || next.frosted !== d.frosted
+      const doc = docChanged ? { before: fields(d), after: fields(next) } : undefined
       if (next.layers !== d.layers || doc) engine.layersChanged(d.layers, next.layers, doc)
       return next
     })
@@ -446,8 +400,6 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
 
   const boxRef = useRef<HTMLDivElement>(null)
   const viewCanvas = useRef<HTMLCanvasElement>(null)
-  /** The Blurred paper picture and what it was made for (see paperPicture). */
-  const paperRef = useRef<{ canvas: HTMLCanvasElement; key: string; version: number; theme?: string } | null>(null)
   const [view, setView] = useState<View | null>(null)
   const viewRef = useRef<View | null>(null)
   useEffect(() => {
@@ -850,7 +802,7 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
   useEffect(() => {
     const box = boxRef.current
     if (!gpuView || !box) return
-    // Right under the canvas that takes the pen, over the Blurred paper.
+    // Right under the canvas that takes the pen.
     box.insertBefore(gpuView, viewCanvas.current)
     // A lost GPU is replaced on the next draw (at most once a second): draw again then, so the picture comes back.
     const lost = () => setTimeout(() => setVersion((v) => v + 1), 1100)
@@ -888,32 +840,9 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
     // Transparent: nothing is drawn behind the picture, so the app's own background and wallpaper show through.
     ctx.imageSmoothingEnabled = view.scale < 1 || !!view.rot
     // With a graphics card the picture is drawn under this canvas, straight from the GPU (0.31).
-    const frame = doc.frame ?? { x: 0, y: 0, w: doc.width, h: doc.height }
-    let paper: { image: HTMLCanvasElement; version: number; frame: typeof frame } | null = null
-    if (paperMode(doc) === 'blurred') {
-      const p = (paperRef.current ??= { canvas: document.createElement('canvas'), key: '', version: 0 })
-      const at = box.getBoundingClientRect()
-      const probe = `${w}x${h}@${dpr}|${at.left},${at.top}|${innerWidth}x${innerHeight}|${doc.frosted}`
-      if (!p.key.includes(probe) || p.key.endsWith('|false') || p.theme !== document.documentElement.style.cssText) {
-        p.key = paperPicture(p.canvas, w, h, dpr, at, doc.frosted ?? '#ffffff', () => setVersion((v) => v + 1)) ?? ''
-        p.theme = document.documentElement.style.cssText
-        p.version++
-      }
-      paper = { image: p.canvas, version: p.version, frame }
-    }
-    const gpuShown = !assist.mode && engine.draw(doc, viewMatrix(view), w, h, dpr, ctx.imageSmoothingEnabled, pointed ? { id: pointed, color: getComputedStyle(canvas).getPropertyValue('--accent').trim() || '#3e8ef7' } : null, paper)
+    const gpuShown = !assist.mode && engine.draw(doc, viewMatrix(view), w, h, dpr, ctx.imageSmoothingEnabled, pointed ? { id: pointed, color: getComputedStyle(canvas).getPropertyValue('--accent').trim() || '#3e8ef7' } : null)
     if (engine.view) engine.view.style.visibility = gpuShown ? '' : 'hidden'
     if (!gpuShown) {
-      if (paper) {
-        // Canvas 2D: the same paper, cut to the canvas outline, under the picture.
-        ctx.save()
-        ctx.beginPath()
-        ctx.rect(frame.x, frame.y, frame.w, frame.h)
-        ctx.clip()
-        ctx.setTransform(1, 0, 0, 1, 0, 0)
-        ctx.drawImage(paper.image, 0, 0)
-        ctx.restore()
-      }
       assist.paint(ctx)
     }
     // Transparent pages are just a white outline over the app's wallpaper.
@@ -1506,6 +1435,9 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
     sizeUp: () => resizeBrush(1.2),
     sizeDown: () => resizeBrush(1 / 1.2),
     deselect: () => sel.clear(),
+    copy: () => void copySelection(),
+    cut: () => copySelection() && activeLayer && markDirty(engine.clear(activeLayer.id)),
+    paste: () => pasteCopied(),
     clear: () => activeLayer && markDirty(engine.clear(activeLayer.id)),
     fill: () => activeLayer && markDirty(engine.fill(activeLayer.id, color, activeLayer.alphaLock)),
     newLayer: () => {
@@ -1539,6 +1471,31 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
     adjustments: () => setAdjustMenu((o) => !o),
     liquify: () => setAdjust({ kind: 'liquify' }),
     clone: () => setAdjust({ kind: 'clone' }),
+  }
+  /** Copy the active layer's pixels inside the selection (Lasso, Rectangle...), or the whole layer with none. */
+  function copySelection(): boolean {
+    if (!activeLayer || !hasPixels(activeLayer)) return false
+    const piece = engine.canvas()
+    piece.ctx.drawImage(engine.layerCanvas(activeLayer.id), 0, 0)
+    piece.ctx.globalCompositeOperation = 'destination-in'
+    if (engine.selectionMask) piece.ctx.drawImage(engine.selectionMask, 0, 0)
+    copyPixels(piece.canvas)
+    return true
+  }
+  /** Paste what was copied as a new layer in the same place, selected and ready to move (one undo step). */
+  function pasteCopied() {
+    const src = copiedPixels()
+    if (!src || doc.layers.filter((l) => !isGroup(l)).length >= layerLimit) return
+    const piece = engine.canvas()
+    piece.ctx.drawImage(src, 0, 0)
+    const layer = newLayer(nextLayerName(doc))
+    loaded.current.set(layer.id, null)
+    engine.setLayerImage(layer.id, piece.canvas)
+    update((d) => ({ ...d, layers: insertAbove(d.layers, layer, activeLayer?.id) }))
+    setActiveLayerId(layer.id)
+    markDirty(layer.id)
+    sel.fromCanvas(piece.canvas)
+    setTool('move')
   }
   /** Run an action; from a pen button the QuickMenu opens where the pen is. */
   const runAction = (id: ActionId, at?: { clientX: number; clientY: number }) => {
@@ -1803,20 +1760,7 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
               usesReference={doc.layers.some((l) => l.reference)}
               onFill={() => activeLayer && markDirty(engine.fill(activeLayer.id, color, activeLayer.alphaLock))}
               onClear={() => activeLayer && markDirty(engine.clear(activeLayer.id))}
-              onCopyPaste={() => {
-                if (!activeLayer || !hasPixels(activeLayer)) return
-                const piece = engine.canvas()
-                piece.ctx.drawImage(engine.layerCanvas(activeLayer.id), 0, 0)
-                piece.ctx.globalCompositeOperation = 'destination-in'
-                if (engine.selectionMask) piece.ctx.drawImage(engine.selectionMask, 0, 0)
-                copyPixels(piece.canvas)
-                const layer = newLayer(nextLayerName(doc))
-                loaded.current.set(layer.id, null)
-                engine.setLayerImage(layer.id, piece.canvas)
-                update((d) => ({ ...d, layers: insertAbove(d.layers, layer, activeLayer.id) }))
-                setActiveLayerId(layer.id)
-                markDirty(layer.id)
-              }}
+              onCopyPaste={() => copySelection() && pasteCopied()}
             />
           </div>
           {view && (
@@ -1894,22 +1838,6 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
         </div>
 
         <aside className="sketch-panel" onPointerDown={(e) => e.stopPropagation()}>
-          {/* Background colour at the top of the panel, where it is easy to find. */}
-          <div className="sketch-row sketch-background">
-            <span>{UI.background}</span>
-            <input
-              type="color"
-              title={UI.paperColor}
-              value={doc.backgroundColor ?? doc.frosted ?? '#ffffff'}
-              onChange={(e) => update((d) => (paperMode(d) === 'blurred' ? { ...d, frosted: e.target.value } : { ...d, backgroundColor: e.target.value }))}
-              disabled={paperMode(doc) === 'transparent'}
-            />
-            <select className="input" aria-label={UI.background} value={paperMode(doc)} onChange={(e) => update((d) => withPaper(d, e.target.value as PaperMode))}>
-              <option value="solid">{UI.solid}</option>
-              <option value="transparent">{UI.transparent}</option>
-              <option value="blurred">{UI.blurred}</option>
-            </select>
-          </div>
           {panel}
           {growable && (
             <label className="sketch-row">
