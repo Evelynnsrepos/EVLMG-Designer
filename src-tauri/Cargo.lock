@@ -1393,7 +1393,7 @@ dependencies = [
 
 [[package]]
 name = "evelopment-games-designer"
-version = "0.35.2"
+version = "0.36.0-1"
 dependencies = [
  "anyhow",
  "futures-util",
