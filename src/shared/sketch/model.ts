@@ -121,9 +121,10 @@ export interface SketchDoc {
   height: number
   /** null = transparent. */
   backgroundColor: string | null
-  /** 0.35.3: the background colour kept while the background is switched off (backgroundColor null). */
-  paperColor?: string
-  /** 0.31 to 0.35.2: the Blurred paper's tint. No longer drawn: such drawings open see-through, and the tint is the colour the background gets when switched on. */
+  /**
+   * 0.31: Blurred paper. With no background colour, the canvas shows what is behind it blurred and tinted with this
+   * colour; exports are see-through like a transparent canvas. Missing = a plain transparent canvas.
+   */
   frosted?: string | null
   /** Bottom to top. */
   layers: SketchLayer[]
@@ -234,12 +235,15 @@ export function mirrored<T extends { x: number; y: number }>(p: T, width: number
 
 export type SymmetryMode = 'off' | 'vertical' | 'horizontal' | 'quad'
 
-type Background = Pick<SketchDoc, 'backgroundColor' | 'paperColor' | 'frosted'>
+/** The three kinds of canvas background (paper). */
+export type PaperMode = 'solid' | 'transparent' | 'blurred'
 
-/** The background colour, also while it is switched off. */
-export const backgroundOf = (d: Background): string => d.backgroundColor ?? d.paperColor ?? d.frosted ?? '#ffffff'
+export const paperMode = (d: Pick<SketchDoc, 'backgroundColor' | 'frosted'>): PaperMode => (d.backgroundColor ? 'solid' : d.frosted ? 'blurred' : 'transparent')
 
-/** The drawing with its background colour switched on or off (off = see-through); the colour is kept either way. */
-export function withBackground<D extends Background>(d: D, on: boolean, colour = backgroundOf(d)): D {
-  return on ? { ...d, backgroundColor: colour, paperColor: undefined, frosted: undefined } : { ...d, backgroundColor: null, paperColor: colour, frosted: undefined }
+/** The drawing with another kind of paper; the colour carries over (paper colour <-> blur tint). */
+export function withPaper<D extends Pick<SketchDoc, 'backgroundColor' | 'frosted'>>(d: D, mode: PaperMode): D {
+  const colour = d.backgroundColor ?? d.frosted ?? '#ffffff'
+  if (mode === 'solid') return { ...d, backgroundColor: colour, frosted: undefined }
+  if (mode === 'blurred') return { ...d, backgroundColor: null, frosted: colour }
+  return { ...d, backgroundColor: null, frosted: undefined }
 }

@@ -36,18 +36,6 @@
   flex: 1;
   min-width: 0;
 }
-.sketch-background-layer {
-  border-top: 1px solid var(--border) !important;
-}
-.sketch-background-layer .sketch-background-swatch {
-  width: 44px;
-  height: 32px;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  background: none;
-  cursor: pointer;
-}
 .sketch-fold {
   padding: 0;
 }
