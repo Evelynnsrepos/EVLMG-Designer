@@ -30,6 +30,7 @@ import {
   LayoutGrid,
   LocateFixed,
   Magnet,
+  MoreHorizontal,
   MousePointer2,
   PanelRightClose,
   Pencil,
@@ -39,6 +40,8 @@ import {
   Pipette,
   Redo2,
   Ruler as RulerIcon,
+  Scissors,
+  SquareDashed,
   Shapes,
   Slash,
   Spline,
@@ -82,7 +85,7 @@ import { useHotwheel, type HotAction } from '@/shared/hotwheel'
 import { systemFonts } from '@/shared/fontList'
 import { FloatingPanel, useSpot } from '@/shared/sketch/FloatingPanel'
 import { Modal } from '@/shared/ui'
-import { anchorsOf, geomReady, loadGeom, offset, outline, combine, type CombineMode } from './geom'
+import { anchorsOf, fitCurve, geomReady, loadGeom, offset, outline, combine, type CombineMode } from './geom'
 import {
   createSymbolLib,
   createVectorDoc,
@@ -112,12 +115,13 @@ import {
   type VectorNode,
   type VTextNode,
 } from './model'
-import { applyMatrix, mapPaths, nodeMatrix, pathD, removeAnchor, toggleSmooth, type XY } from './paths'
+import { applyMatrix, invertMatrix, mapPaths, nodeMatrix, pathD, removeAnchor, toggleSmooth, type SubPath, type XY } from './paths'
 import { buildTargets, snapMove, snapPoint, snapResize, type Guide, type SnapPrefs, type SnapTargets } from './snap'
 import { END_KINDS, endsOf, hasOpenLine, samplePath, strokeStyle, taperD, type DashKind, type EndKind, type LineCap, type LineJoin, type StrokeAlign, type Taper } from './stroke'
 import { importSvg } from './svgImport'
 import { decompose, mul, syncRepeats, withCopies, type Repeat, type RepeatKind } from './repeat'
 import { combineNodes, expandGroups, eyedropperTool, gradientTool, lineTool, lookOf, pathNode, penTool, pencilTool, pointsTool, shapeBuilderTool, vectorSelectTool, withPaths, type PointPick, type Snapper } from './tools'
+import { alignPoints, cutAt, joinEnds, reversePaths, roundAll, roundCorner, smoothAll } from './pathEdit'
 import { ColourButton, CombineIcon, EndIcon, GradientEditor, MenuButton, NumBox, Ruler, Seg, ShapeIcon, Slider } from './ui'
 import { setSymbolLibrary, VECTOR_NODE_TYPES } from './nodeTypes'
 import { SHAPE_DEFAULTS, SHAPE_LABEL, SHAPE_SLIDERS, SHAPES, shapePath, type ShapeKind } from './shapes'
@@ -284,15 +288,16 @@ function ToolBtn({ icon, label, onClick, active, disabled, keyId, combo }: { ico
 }
 
 /** Point handles of the path being edited, drawn above the canvas in drawing space. */
-function PointsOverlay({ node, picked, scale }: { node: PathNode; picked: PointPick | null; scale: number }) {
+function PointsOverlay({ node, picks, scale }: { node: PathNode; picks: PointPick[]; scale: number }) {
+  const picked = picks[picks.length - 1]
   const m = nodeMatrix(node)
   const s = 1 / scale
   const out: React.ReactNode[] = []
   node.paths.forEach((sp, k) =>
     sp.anchors.forEach((a, i) => {
       const p = applyMatrix(m, a.p)
-      const on = picked?.sp === k && picked.i === i
-      if (on)
+      const on = picks.some((q) => q.sp === k && q.i === i)
+      if (picked?.sp === k && picked.i === i)
         for (const h of [a.in, a.out]) {
           if (!h || (h[0] === a.p[0] && h[1] === a.p[1])) continue
           const q = applyMatrix(m, h)
@@ -352,7 +357,10 @@ export default function View({ documentId, active }: PanelProps) {
   const [msg, setMsg] = useState<string | null>(null)
   const [snapUi, setSnapUi] = useState<{ guides: Guide[]; label?: string; at?: XY } | null>(null)
   const [editId, setEditId] = useState<string | null>(null)
-  const [picked, setPicked] = useState<PointPick | null>(null)
+  const [picks, setPicks] = useState<PointPick[]>([])
+  const picked = picks[picks.length - 1] ?? null
+  const setPicked = (p: PointPick | null) => setPicks(p ? [p] : [])
+  const [roundBy, setRoundBy] = useState(8)
   const [grow, setGrow] = useState(4)
   const [smooth, setSmooth] = useState(50)
   const [copiedLook, setCopiedLook] = useState<Look | null>(null)
@@ -387,8 +395,8 @@ export default function View({ documentId, active }: PanelProps) {
   const artW = d?.artboard.width ?? 512
   const artH = d?.artboard.height ?? 512
   // Tools read the latest document and choices through refs, so they don't need rebuilding on every change.
-  const live = useRef({ d, newLook, editId, picked, smooth, selection: canvas.selection, kind })
-  live.current = { d, newLook, editId, picked, smooth, selection: canvas.selection, kind }
+  const live = useRef({ d, newLook, editId, picks, smooth, selection: canvas.selection, kind })
+  live.current = { d, newLook, editId, picks, smooth, selection: canvas.selection, kind }
 
   const snapOn = d?.snap !== false
   const crisp = d?.crisp ?? (d?.presetId !== 'logo' && d?.presetId !== 'app')
@@ -506,8 +514,8 @@ export default function View({ documentId, active }: PanelProps) {
           const n = live.current.d?.scene.nodes.find((x) => x.id === live.current.editId)
           return n?.kind === 'vpath' ? n : null
         },
-        picked: () => live.current.picked,
-        setPicked,
+        picks: () => live.current.picks,
+        setPicks,
         switchTo: (id) => editPoints(id),
         snapper: snapVia,
       }),
@@ -652,12 +660,23 @@ export default function View({ documentId, active }: PanelProps) {
   // Placed symbols are drawn from the project's symbols: when those change, the canvas gets new symbol items to redraw.
   // oxlint-disable-next-line react-hooks/exhaustive-deps -- a fresh cache whenever the symbols change
   const symClones = useMemo(() => new WeakMap<VectorNode, VectorNode>(), [symbols])
+  const [clipClones] = useState(() => new WeakMap<VectorNode, { frame?: VectorNode; node: VectorNode }>())
   const canvasScene = useMemo(() => {
     setSymbolLibrary(symbols ?? [])
-    if (!scene?.nodes.some((n) => n.kind === 'vsymbol')) return scene
+    if (!scene?.nodes.some((n) => n.kind === 'vsymbol' || n.clipId)) return scene
     const clone = (n: VectorNode) => symClones.get(n) ?? (symClones.set(n, { ...n }), symClones.get(n)!)
-    return { ...scene, nodes: scene.nodes.map((n) => (n.kind === 'vsymbol' ? clone(n) : n)) }
-  }, [scene, symbols, symClones])
+    // Items put inside a frame redraw when their frame changes.
+    const byId = new Map(scene.nodes.map((n) => [n.id, n]))
+    const framed = (n: VectorNode) => {
+      const m = byId.get(n.clipId!)
+      const c = clipClones.get(n)
+      if (c && c.frame === m) return c.node
+      const node = { ...n }
+      clipClones.set(n, { frame: m, node })
+      return node
+    }
+    return { ...scene, nodes: scene.nodes.map((n) => (n.kind === 'vsymbol' ? clone(n) : n.clipId ? framed(n) : n)) }
+  }, [scene, symbols, symClones, clipClones])
   const art = d?.artboard
   useEffect(() => {
     if (!scene || !art || !previewOpen) return
@@ -888,6 +907,27 @@ export default function View({ documentId, active }: PanelProps) {
   }
   const ungroup = () => setScene((s) => updateNodes(s, selIds, (n) => ({ ...n, groupId: undefined })))
   const grouped = sel.some((n) => n.groupId)
+
+  // ---------- put inside a frame ----------
+
+  /** The top picked shape becomes a frame; the rest only show inside it and move with it. */
+  const putInside = () => {
+    const order = new Map((d?.scene.nodes ?? []).map((n, i) => [n.id, i]))
+    const frame = [...paints].filter((n) => !n.mask).sort((a, b) => (order.get(b.id) ?? 0) - (order.get(a.id) ?? 0))[0]
+    if (!frame || sel.length < 2) return
+    const g = frame.groupId ?? newId()
+    setScene((s) => updateNodes(s, selIds, (n) => (n.id === frame.id ? { ...n, mask: true, clipId: undefined, groupId: g } : { ...n, clipId: frame.id, groupId: g })))
+  }
+  const framesHere = new Set(sel.flatMap((n) => (n.mask ? [n.id] : n.clipId ? [n.clipId] : [])))
+  /** Everything comes out of its frame, and the frame is drawn again. */
+  const takeOut = () =>
+    setScene((s) =>
+      updateNodes(
+        s,
+        s.nodes.filter((n) => framesHere.has(n.id) || (n.clipId && framesHere.has(n.clipId))).map((n) => n.id),
+        (n) => ({ ...n, mask: undefined, clipId: undefined, groupId: undefined }),
+      ),
+    )
 
   // ---------- mirror and repeat ----------
 
@@ -1382,7 +1422,7 @@ export default function View({ documentId, active }: PanelProps) {
             })}
         {d.symmetry && <SymmetryLines r={d.symmetry} cx={d.artboard.width / 2} cy={d.artboard.height / 2} scale={s} />}
         {!d.symmetry && repeatOf && <SymmetryLines r={repeatOf} cx={repeatOf.cx} cy={repeatOf.cy} scale={s} />}
-        {ed && <PointsOverlay node={ed} picked={picked} scale={api.viewport.scale} />}
+        {ed && <PointsOverlay node={ed} picks={picks} scale={api.viewport.scale} />}
       </>
     )
   }
@@ -1480,6 +1520,21 @@ export default function View({ documentId, active }: PanelProps) {
   }
   const stop = (e: React.PointerEvent) => e.stopPropagation()
 
+  const joinable = paints.filter((n): n is PathNode => n.kind === 'vpath' && hasOpenLine(n.paths))
+  /** Puts the picked lines into the first one (in its own space) and joins their closest ends. */
+  const joinLines = () => {
+    const [first, ...rest] = joinable
+    if (!first) return
+    const back = invertMatrix(nodeMatrix(first))
+    const all = [first, ...rest].flatMap((n) => {
+      const m = nodeMatrix(n)
+      return mapPaths(n.paths, (p) => applyMatrix(back, applyMatrix(m, p)))
+    })
+    const joined = joinEnds(all, 2 / (apiRef.current?.viewport.scale ?? 1))
+    if (!joined) return
+    setScene((sc) => deleteNodes(updateNodes(sc, [first.id], (n) => withPaths(n as PathNode, joined)), rest.map((n) => n.id)))
+    canvas.setSelection([first.id])
+  }
   const selectionBar = selBox && (
     <div className="vec-actionbar" style={barAt(selBox)} onPointerDown={stop} role="toolbar" aria-label="What to do with the selection">
       {paints.length >= 2 &&
@@ -1493,6 +1548,11 @@ export default function View({ documentId, active }: PanelProps) {
           <Spline size={14} /> Edit points
         </button>
       )}
+      {joinable.length >= 2 && (
+        <button className="btn vec-small-btn" title="Join the closest ends of these lines into one line" onClick={joinLines}>
+          Join lines
+        </button>
+      )}
       {paints.some((n) => n.kind === 'vpath' && n.from?.length) && (
         <button className="btn vec-small-btn" title="Get the shapes back that this was combined from" onClick={takeApart}>
           Take apart
@@ -1501,6 +1561,16 @@ export default function View({ documentId, active }: PanelProps) {
       {paints.some((n) => n.strokeWidth && n.strokeColor) && (
         <button className="btn vec-small-btn" title="Turn the outline (with its ends) into a shape of its own (Outline stroke)" onClick={outlineToShape}>
           Outline to shape
+        </button>
+      )}
+      {paints.length >= 1 && sel.length >= 2 && !framesHere.size && (
+        <button className="btn vec-small-btn" title="Show the others only inside the top shape (Clipping mask)" onClick={putInside}>
+          <SquareDashed size={14} /> Put inside
+        </button>
+      )}
+      {framesHere.size > 0 && (
+        <button className="btn vec-small-btn" title="Take everything out of its frame; the frame shows again" onClick={takeOut}>
+          Take out
         </button>
       )}
       {sel.length >= 2 && !grouped && (
@@ -1538,40 +1608,91 @@ export default function View({ documentId, active }: PanelProps) {
     </div>
   )
 
+  /** Changes the points of the shape being edited (one undo step). */
+  const editPaths = (fn: (paths: SubPath[]) => SubPath[] | null, keepPicks = false) => {
+    if (!editing) return
+    const paths = fn(editing.paths)
+    if (!paths) return
+    if (!keepPicks) setPicked(null)
+    setScene((sc) => (paths.length ? updateNodes(sc, [editing.id], (n) => withPaths(n as PathNode, paths)) : deleteNodes(sc, [editing.id])))
+  }
+  const simplify = (paths: SubPath[]) =>
+    paths.flatMap((s) => {
+      const pts = samplePath(s, 10)
+      if (pts.length < 3) return [s]
+      try {
+        // About a 400th of the shape's size: fewer points, the look barely changes.
+        return fitCurve(pts, s.closed, Math.max(0.5, Math.hypot(editBox?.width ?? 100, editBox?.height ?? 100) / 400))?.paths ?? [s]
+      } catch {
+        return [s]
+      }
+    })
+  const openEnd = editing ? editing.paths.some((p) => !p.closed && p.anchors.length > 1) : false
   const pointsBar = editing && editBox && (
     <div className="vec-actionbar" style={barAt(editBox)} onPointerDown={stop} role="toolbar" aria-label="Editing points">
-      <span className="vec-bar-hint" title="Drag a point or its handles. Click the outline to add a point. Alt-drag a handle for a sharp bend. Shift keeps handles at angle steps.">
-        Editing points
+      <span className="vec-bar-hint" title="Drag a point or its handles. Click the outline to add a point. Shift-click or drag a box to pick several. Alt-drag a handle for a sharp bend. Shift keeps handles at angle steps.">
+        {picks.length > 1 ? `${picks.length} points` : 'Editing points'}
       </span>
-      <button className="btn vec-small-btn" disabled={!pickedAnchor} onClick={() => picked && setScene((sc) => updateNodes(sc, [editing.id], (n) => withPaths(n as PathNode, toggleSmooth((n as PathNode).paths, picked.sp, picked.i))))}>
-        {pickedAnchor?.kind === 'Smooth' || pickedAnchor?.in || pickedAnchor?.out ? 'Make it a corner' : 'Make it smooth'}
+      {picks.length > 1 ? (
+        <span className="vec-align" role="group" aria-label="Line up the picked points">
+          {(
+            [
+              ['left', AlignStartVertical, 'Line up left'],
+              ['hcentre', AlignCenterVertical, 'Line up in the centre'],
+              ['right', AlignEndVertical, 'Line up right'],
+              ['top', AlignStartHorizontal, 'Line up at the top'],
+              ['vcentre', AlignCenterHorizontal, 'Line up in the middle'],
+              ['bottom', AlignEndHorizontal, 'Line up at the bottom'],
+            ] as const
+          ).map(([how, Icon, label]) => (
+            <button key={how} className="vec-tool" title={label} aria-label={label} onClick={() => editPaths((p) => alignPoints(p, picks, how), true)}>
+              <Icon size={15} />
+            </button>
+          ))}
+        </span>
+      ) : (
+        <>
+          <button className="btn vec-small-btn" disabled={!pickedAnchor} onClick={() => picked && editPaths((p) => toggleSmooth(p, picked.sp, picked.i), true)}>
+            {pickedAnchor?.kind === 'Smooth' || pickedAnchor?.in || pickedAnchor?.out ? 'Make it a corner' : 'Make it smooth'}
+          </button>
+          <button className="btn vec-small-btn" disabled={!pickedAnchor} title="Turn this sharp corner into a curve" onClick={() => picked && editPaths((p) => roundCorner(p, picked.sp, picked.i, roundBy))}>
+            Round it
+          </button>
+          <button className="btn vec-small-btn" disabled={!pickedAnchor} title="Cut the line in two at this point (a closed shape opens here)" onClick={() => picked && editPaths((p) => cutAt(p, picked.sp, picked.i))}>
+            <Scissors size={14} /> Cut here
+          </button>
+        </>
+      )}
+      <button className="btn vec-small-btn" disabled={!picks.length} onClick={() => editPaths((p) => [...picks].sort((a, b) => b.sp - a.sp || b.i - a.i).reduce((acc, q) => removeAnchor(acc, q.sp, q.i), p))}>
+        {picks.length > 1 ? 'Delete points' : 'Delete point'}
       </button>
-      <button
-        className="btn vec-small-btn"
-        disabled={!pickedAnchor}
-        onClick={() => {
-          if (!picked) return
-          const paths = removeAnchor(editing.paths, picked.sp, picked.i)
-          setPicked(null)
-          setScene((sc) => (paths.length ? updateNodes(sc, [editing.id], (n) => withPaths(n as PathNode, paths)) : deleteNodes(sc, [editing.id])))
-        }}
-      >
-        Delete point
-      </button>
-      <button
-        className="btn vec-small-btn"
-        title="Open the path at the picked point, or close an open one"
-        onClick={() =>
-          setScene((sc) =>
-            updateNodes(sc, [editing.id], (n) => ({
-              ...(n as PathNode),
-              paths: (n as PathNode).paths.map((p, k) => (k === (picked?.sp ?? 0) ? { ...p, closed: !p.closed, anchors: p.closed && picked ? [...p.anchors.slice(picked.i), ...p.anchors.slice(0, picked.i)] : p.anchors } : p)),
-            })),
-          )
-        }
-      >
-        {editing.paths[picked?.sp ?? 0]?.closed ? 'Open the path' : 'Close the path'}
-      </button>
+      <MenuButton label="More point changes" icon={<MoreHorizontal size={16} />} text="More" open={menu === 'points'} onOpen={(o) => setMenu(o ? 'points' : null)}>
+        <div className="vec-menu-list">
+          <Slider label="Roundness" value={roundBy} min={1} max={100} unit=" px" onChange={setRoundBy} />
+          <button className="vec-menu-item" onClick={() => editPaths((p) => roundAll(p, roundBy))} title="Every sharp corner becomes a curve">
+            Round every corner
+          </button>
+          <button className="vec-menu-item" onClick={() => editPaths(smoothAll)} title="Every point gets soft handles">
+            Smooth every point
+          </button>
+          <button className="vec-menu-item" onClick={() => editPaths(simplify)} title="Fewer points, nearly the same shape (handy after drawing by hand)">
+            Fewer points
+          </button>
+          <button className="vec-menu-item" onClick={() => editPaths(reversePaths)} title="Start and end swap, so line ends and arrows swap too">
+            Turn the direction around
+          </button>
+          <button className="vec-menu-item" disabled={!openEnd} onClick={() => editPaths((p) => joinEnds(p, 2 / (apiRef.current?.viewport.scale ?? 1)))} title="Joins the two closest open ends; a single open line gets closed">
+            Join the ends
+          </button>
+          <button
+            className="vec-menu-item"
+            title="Open the shape at the picked point, or close an open line"
+            onClick={() => editPaths((paths) => paths.map((p, k) => (k === (picked?.sp ?? 0) ? { ...p, closed: !p.closed, anchors: p.closed && picked ? [...p.anchors.slice(picked.i), ...p.anchors.slice(0, picked.i)] : p.anchors } : p)), true)}
+          >
+            {editing.paths[picked?.sp ?? 0]?.closed ? 'Open the shape' : 'Close the line'}
+          </button>
+        </div>
+      </MenuButton>
       <button className="btn btn-primary vec-small-btn" onClick={() => editPoints(null)}>
         Done
       </button>

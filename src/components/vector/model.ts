@@ -43,6 +43,10 @@ export function gradStops(look: Look): [number, string][] {
 /** Shared by every node: items with the same group move and get selected together. */
 interface Grouped extends Repeating {
   groupId?: string
+  /** Put inside: only the part inside this shape shows. */
+  clipId?: string
+  /** This shape is a frame others were put inside: it is not drawn itself. */
+  mask?: boolean
 }
 
 /** A live shape: kind + sliders + look. Resizing changes width/height, so outlines stay sharp. */
@@ -261,21 +265,39 @@ export function toSvg(d: Pick<VectorDoc, 'artboard' | 'scene'>, symbols?: Symbol
   const defs: string[] = []
   const body: string[] = []
   if (bgColor) body.push(`<rect width="${num(w)}" height="${num(h)}" fill="${esc(bgColor)}"/>`)
+  const byId = new Map(d.scene.nodes.map((n) => [n.id, n]))
   for (const { layer, nodes } of renderOrder(d.scene)) {
     if (layer.hidden) continue
     for (const nd of nodes) {
       if (nd.hidden) continue
-      body.push(nodeSvg(nd, transformOf(nd), defs, symbols, 0))
+      body.push(clipped(nd, nodeSvg(nd, transformOf(nd), defs, symbols, 0), defs, byId))
     }
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${num(w)}" height="${num(h)}" viewBox="0 0 ${num(w)} ${num(h)}">${defs.length ? `<defs>${defs.join('')}</defs>` : ''}${body.join('')}</svg>`
+}
+
+/** The frame a node was put inside, if it is still there and can be a frame. */
+export function clipOf(nd: VectorNode, find: (id: string) => VectorNode | undefined): PaintNode | undefined {
+  const m = nd.clipId ? find(nd.clipId) : undefined
+  return m && isPaint(m) ? m : undefined
+}
+
+/** Wraps an item's SVG in its frame's outline (frames themselves are not drawn). */
+function clipped(nd: VectorNode, svg: string, defs: string[], byId: Map<string, VectorNode>): string {
+  if (nd.mask) return ''
+  const m = clipOf(nd, (id) => byId.get(id))
+  if (!m || !svg) return svg
+  const id = `c${defs.length}`
+  defs.push(`<clipPath id="${id}"><path d="${nodeD(m)}" transform="${transformOf(m)}"${m.kind === 'vpath' && m.evenOdd ? ' clip-rule="evenodd"' : ''}/></clipPath>`)
+  return `<g clip-path="url(#${id})">${svg}</g>`
 }
 
 function nodeSvg(nd: VectorNode, tr: string, defs: string[], symbols: SymbolLib | undefined, depth: number): string {
   if (nd.kind === 'vsymbol') {
     const sym = symbols?.symbols.find((x) => x.id === nd.symbolId)
     if (!sym || depth > 3) return ''
-    const inner = sym.nodes.filter((p) => !p.hidden).map((p) => nodeSvg(p, transformOf(p), defs, symbols, depth + 1))
+    const inside = new Map(sym.nodes.map((n) => [n.id, n]))
+    const inner = sym.nodes.filter((p) => !p.hidden).map((p) => clipped(p, nodeSvg(p, transformOf(p), defs, symbols, depth + 1), defs, inside))
     return `<g transform="${tr} scale(${num(nd.width / (sym.width || 1))} ${num(nd.height / (sym.height || 1))})">${inner.join('')}</g>`
   }
   if (nd.kind === 'text') {
