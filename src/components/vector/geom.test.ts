@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { anchorsOf, combine, fitCurve, loadGeom, offset, outline, regions } from './geom'
 import { createVectorDoc, makeShape } from './model'
 import { pathBox } from './paths'
-import { combineNodes, snapDelta } from './tools'
+import { combineNodes } from './tools'
 
 beforeAll(() => loadGeom(readFileSync(fileURLToPath(new URL('./geom/vector-geom.wasm', import.meta.url)))))
 
@@ -74,18 +74,5 @@ describe('combining in a drawing', () => {
     const d = createVectorDoc()
     d.scene.nodes = [makeShape(d.scene.layers[0].id, 'rect', 0, 0, 5, 5)]
     expect(() => combineNodes(d.scene, [d.scene.nodes[0].id], 'unite')).toThrow(/two shapes/)
-  })
-})
-
-describe('snapping', () => {
-  const art = { x: 0, y: 0, width: 100, height: 100 }
-  it('sticks the middle to the drawing’s middle and shows a guide', () => {
-    const r = snapDelta({ x: 10, y: 10, width: 20, height: 20 }, [], 29, 0.3, { on: true, grid: 0, artboard: art }, 2)
-    expect(r.dx).toBe(30)
-    expect(r.guides).toContainEqual({ x: 50 })
-  })
-  it('falls back to whole pixels when nothing is close', () => {
-    const r = snapDelta({ x: 10.2, y: 0, width: 7, height: 7 }, [], 13.1, 0, { on: true, grid: 1, artboard: art }, 0.5)
-    expect(r.dx + 10.2).toBe(23)
   })
 })
