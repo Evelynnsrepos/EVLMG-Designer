@@ -12,7 +12,7 @@ const UI = {
 const GROUPS: [string, (id: string) => boolean][] = [
   ['Tools', (id) => id.startsWith('tool.') || id === 'swapEraser'],
   ['Brush and colour', (id) => ['sizeUp', 'sizeDown', 'fill', 'clear'].includes(id)],
-  ['Edit', (id) => ['undo', 'redo', 'deselect', 'newLayer', 'flipLayerX', 'flipLayerY', 'adjustments', 'liquify', 'clone'].includes(id)],
+  ['Edit', (id) => ['undo', 'redo', 'deselect', 'copy', 'cut', 'paste', 'newLayer', 'flipLayerX', 'flipLayerY', 'adjustments', 'liquify', 'clone'].includes(id)],
   ['View', (id) => ['fit', 'rotateLeft', 'rotateRight', 'flipView', 'quickMenu', 'guides', 'assist', 'shortcuts'].includes(id)],
   ['Files and canvas', () => true],
 ]

@@ -71,7 +71,7 @@ import { outlineInto, outlineReach, type OutlineSettings } from './outline'
 import { LayersPanel, type LayerHost } from './LayersPanel'
 import { SelectionBar, SelectionMaskView, SelectionOutline } from './SelectionTools'
 import { useSelector } from './selector'
-import { copyPixels } from './clipboard'
+import { copiedPixels, copyPixels } from './clipboard'
 import { TurnAgainNote, TransformBar, TransformOverlay } from './TransformTools'
 import { useTransformer } from './transformer'
 import { pngOf } from './encode'
@@ -95,7 +95,7 @@ import { flipAbout, pinch, rotateAbout, toDocPoint, viewMatrix, zoomAbout, type 
 // Sketch Pro: canvas, time-lapse and files.
 import { useSketchFiles } from './files/SketchFiles'
 // Sketch Pro: text layers (feat/sketch-text)
-import { Keyboard, Lamp, Layers as LayersIcon, LocateFixed, PanelRightClose, PictureInPicture2, Type } from 'lucide-react'
+import { ClipboardPaste, Copy, Keyboard, Scissors, Lamp, Layers as LayersIcon, LocateFixed, PanelRightClose, PictureInPicture2, Type } from 'lucide-react'
 import { useImportedFonts } from './fonts'
 import { TextBoxes, TextPanel } from './TextPanel'
 import { useTextLayers, useTextTool } from './textLayers'
@@ -276,6 +276,9 @@ const TOOLS: { id: Tool; icon: LucideIcon; label: string; key: string }[] = [
 /** Icons for the QuickSelect bubbles (the glass look shows these instead of words). Actions without one keep their name. */
 const ACTION_ICON: Partial<Record<ActionId, LucideIcon>> = {
   undo: Undo2,
+  copy: Copy,
+  cut: Scissors,
+  paste: ClipboardPaste,
   redo: Redo2,
   rotateLeft: RotateCcw,
   rotateRight: RotateCw,
@@ -1432,6 +1435,9 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
     sizeUp: () => resizeBrush(1.2),
     sizeDown: () => resizeBrush(1 / 1.2),
     deselect: () => sel.clear(),
+    copy: () => void copySelection(),
+    cut: () => copySelection() && activeLayer && markDirty(engine.clear(activeLayer.id)),
+    paste: () => pasteCopied(),
     clear: () => activeLayer && markDirty(engine.clear(activeLayer.id)),
     fill: () => activeLayer && markDirty(engine.fill(activeLayer.id, color, activeLayer.alphaLock)),
     newLayer: () => {
@@ -1465,6 +1471,31 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
     adjustments: () => setAdjustMenu((o) => !o),
     liquify: () => setAdjust({ kind: 'liquify' }),
     clone: () => setAdjust({ kind: 'clone' }),
+  }
+  /** Copy the active layer's pixels inside the selection (Lasso, Rectangle...), or the whole layer with none. */
+  function copySelection(): boolean {
+    if (!activeLayer || !hasPixels(activeLayer)) return false
+    const piece = engine.canvas()
+    piece.ctx.drawImage(engine.layerCanvas(activeLayer.id), 0, 0)
+    piece.ctx.globalCompositeOperation = 'destination-in'
+    if (engine.selectionMask) piece.ctx.drawImage(engine.selectionMask, 0, 0)
+    copyPixels(piece.canvas)
+    return true
+  }
+  /** Paste what was copied as a new layer in the same place, selected and ready to move (one undo step). */
+  function pasteCopied() {
+    const src = copiedPixels()
+    if (!src || doc.layers.filter((l) => !isGroup(l)).length >= layerLimit) return
+    const piece = engine.canvas()
+    piece.ctx.drawImage(src, 0, 0)
+    const layer = newLayer(nextLayerName(doc))
+    loaded.current.set(layer.id, null)
+    engine.setLayerImage(layer.id, piece.canvas)
+    update((d) => ({ ...d, layers: insertAbove(d.layers, layer, activeLayer?.id) }))
+    setActiveLayerId(layer.id)
+    markDirty(layer.id)
+    sel.fromCanvas(piece.canvas)
+    setTool('move')
   }
   /** Run an action; from a pen button the QuickMenu opens where the pen is. */
   const runAction = (id: ActionId, at?: { clientX: number; clientY: number }) => {
@@ -1729,20 +1760,7 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
               usesReference={doc.layers.some((l) => l.reference)}
               onFill={() => activeLayer && markDirty(engine.fill(activeLayer.id, color, activeLayer.alphaLock))}
               onClear={() => activeLayer && markDirty(engine.clear(activeLayer.id))}
-              onCopyPaste={() => {
-                if (!activeLayer || !hasPixels(activeLayer)) return
-                const piece = engine.canvas()
-                piece.ctx.drawImage(engine.layerCanvas(activeLayer.id), 0, 0)
-                piece.ctx.globalCompositeOperation = 'destination-in'
-                if (engine.selectionMask) piece.ctx.drawImage(engine.selectionMask, 0, 0)
-                copyPixels(piece.canvas)
-                const layer = newLayer(nextLayerName(doc))
-                loaded.current.set(layer.id, null)
-                engine.setLayerImage(layer.id, piece.canvas)
-                update((d) => ({ ...d, layers: insertAbove(d.layers, layer, activeLayer.id) }))
-                setActiveLayerId(layer.id)
-                markDirty(layer.id)
-              }}
+              onCopyPaste={() => copySelection() && pasteCopied()}
             />
           </div>
           {view && (
