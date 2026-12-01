@@ -19,9 +19,11 @@ lib=$root/usr/lib/egd-alpha
 rm -rf "$root"
 mkdir -p "$lib" "$root/usr/bin" "$root/usr/share/applications" "$root/usr/share/icons/hicolor/128x128/apps"
 cp "$rel/egd-alpha" "$lib/"
+# The CEF files cargo downloaded (the Tauri CLI would copy them next to the binary; plain cargo doesn't).
+cef=${CEF_PATH:-$(ls -d "$rel"/build/cef-dll-sys-*/out/cef_linux_x86_64 | head -1)}
 for f in libcef.so icudtl.dat v8_context_snapshot.bin chrome_100_percent.pak chrome_200_percent.pak resources.pak \
-  libvk_swiftshader.so vk_swiftshader_icd.json libvulkan.so.1; do cp "$rel/$f" "$lib/"; done
-cp -r "$rel/locales" "$lib/"
+  libvk_swiftshader.so vk_swiftshader_icd.json libvulkan.so.1; do cp "$cef/$f" "$lib/"; done
+cp -r "$cef/locales" "$lib/"
 # The CEF download keeps its debug symbols (over 1 GB).
 strip --strip-unneeded "$lib/libcef.so" "$lib/egd-alpha"
 ln -s ../lib/egd-alpha/egd-alpha "$root/usr/bin/egd-alpha"
@@ -40,7 +42,7 @@ cp src-tauri/icons/128x128.png "$root/usr/share/icons/hicolor/128x128/apps/$id.p
 # .deb: Chromium's sandbox helper must be root-owned and setuid where user namespaces are restricted.
 deb=$out/deb-alpha
 rm -rf "$deb"; cp -a "$root" "$deb"
-cp "$rel/chrome-sandbox" "$deb/usr/lib/egd-alpha/"
+cp "$cef/chrome-sandbox" "$deb/usr/lib/egd-alpha/"
 chmod 4755 "$deb/usr/lib/egd-alpha/chrome-sandbox"
 mkdir -p "$deb/DEBIAN"
 cat > "$deb/DEBIAN/control" <<CONTROL
