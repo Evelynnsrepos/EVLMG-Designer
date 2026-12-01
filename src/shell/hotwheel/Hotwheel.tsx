@@ -15,6 +15,11 @@ import { leaves } from '../workspace/layoutTree'
 import { BOARD_TOOLS, setScale } from '../workspace/ToolHelp'
 import './hotwheel.css'
 
+/** Linux (WebKitGTK), over Draw only: the wheel is plain, with no animations, liquid goo filter or shadow. Their
+ *  repaints over Draw's GPU canvas glitch there (squashed or blank picture). Elsewhere it stays animated and liquid. */
+const webkitGtk = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)
+const plainOver = (panel: Panel | null) => webkitGtk && panel?.type === 'sketch'
+
 
 // ---- Where the actions come from ---------------------------------------------------
 
@@ -133,6 +138,12 @@ const useWheel = create<{ open: Open | null }>()(() => ({ open: null }))
 
 /** Play the closing animation, then take the wheel away (unless it was opened again meanwhile). */
 function closeWheel(open: Open) {
+  // A plain wheel has no closing animation to wait for.
+  if (plainOver(open.panel)) {
+    useWheel.setState({ open: null })
+    hotwheelChanged.forEach((f) => f())
+    return
+  }
   useWheel.setState({ open: { ...open, closing: true } })
   setTimeout(() => {
     if (useWheel.getState().open?.at !== open.at) return
@@ -490,7 +501,7 @@ function Wheel({ open }: { open: Open }) {
   // Outer drops are a size smaller than the inner ones: big in the middle, getting smaller outwards.
   const outer = open.outer.length ? bubbles(open.outer, MID + 6, OUT, hit, 'out', 70, true, bubbleLayout(open.inner.length, HOLE + 6, MID).radius * 0.74) : null
   return (
-    <div className={`hotwheel${glass ? ' bubbles' : ''}${open.closing ? ' closing' : ''}`} style={{ left: cx, top: cy, '--s': scale } as React.CSSProperties} role="menu" aria-label="QuickSelect">
+    <div className={`hotwheel${glass ? ' bubbles' : ''}${open.closing ? ' closing' : ''}${plainOver(open.panel) ? ' still' : ''}`} style={{ left: cx, top: cy, '--s': scale } as React.CSSProperties} role="menu" aria-label="QuickSelect">
       <svg width={w} height={w} viewBox={`${-w / 2} ${-w / 2} ${w} ${w}`}>
         {glass ? (
           <>
@@ -530,7 +541,7 @@ function Wheel({ open }: { open: Open }) {
             </defs>
             {/* One goo layer for the middle and every ring, so the drops flow out of (and back into) the middle. */}
             <g transform={`scale(${g})`}>
-              <g className="hotwheel-goo" filter="url(#hotwheel-goo)">
+              <g className="hotwheel-goo" filter={plainOver(open.panel) ? undefined : 'url(#hotwheel-goo)'}>
                 <circle r={HOLE + 4} className="hotwheel-core" />
                 {inner.drops}
                 {outer?.drops}

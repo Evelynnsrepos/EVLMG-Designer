@@ -1344,13 +1344,12 @@ export class SketchEngine {
     dpr: number,
     smooth: boolean,
     tint?: { id: Id; color: string } | null,
-    paper?: { image: TexImageSource; version: number; frame: Rect } | null,
   ): boolean {
     if (!this.gpuFor(doc)) return false
     this.liveView = true
     try {
       this.toPicture(doc, true)
-      this.gpu!.present(m, w, h, dpr, smooth, tint && this.layers.has(tint.id) ? { tex: this.tex(tint.id), color: rgb(tint.color) } : null, paper ?? null)
+      this.gpu!.present(m, w, h, dpr, smooth, tint && this.layers.has(tint.id) ? { tex: this.tex(tint.id), color: rgb(tint.color) } : null)
       return true
     } catch {
       this.gpuFailed()

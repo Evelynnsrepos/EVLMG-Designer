@@ -237,9 +237,6 @@
 .sketch-small.is-active {
   color: var(--accent);
 }
-.sketch-background {
-  margin-top: 10px;
-}
 .sketch-ref {
   position: absolute;
   z-index: 5;
