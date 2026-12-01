@@ -1,6 +1,6 @@
-import { Group, Path, Shape, Text } from 'react-konva'
-import { BUILTIN_NODE_TYPES, type NodeType } from '@/shared/canvas'
-import { gradientGeometry, gradStops, nodeD, shadowOf, textFont, type PaintNode, type PathNode, type ShapeNode, type VTextNode } from './model'
+import { Group, Path, Rect, Shape, Text } from 'react-konva'
+import { BUILTIN_NODE_TYPES, type NodeType, type RenderContext } from '@/shared/canvas'
+import { gradientGeometry, gradStops, nodeD, shadowOf, textFont, type PaintNode, type PathNode, type ShapeNode, type SymbolNode, type VectorNode, type VSymbol, type VTextNode } from './model'
 import { mapPaths } from './paths'
 import { strokeParts, strokeStyle } from './stroke'
 
@@ -133,4 +133,41 @@ const textType: NodeType<VTextNode> = {
   textEdit: builtinText.textEdit && { ...builtinText.textEdit, font: (n) => ({ family: textFont(n), bold: n.bold, italic: n.italic, align: n.align }) },
 }
 
-export const VECTOR_NODE_TYPES = { ...BUILTIN_NODE_TYPES, vshape: shapeType, vpath: pathType, text: textType }
+let symbolLib = new Map<string, VSymbol>()
+/** The project's symbols, for drawing placed symbols (the View passes in new symbol items when the list changes). */
+export function setSymbolLibrary(list: VSymbol[]) {
+  symbolLib = new Map(list.map((x) => [x.id, x]))
+}
+
+function renderPart(n: VectorNode, ctx: RenderContext, depth: number): React.ReactNode {
+  if (n.hidden) return null
+  const body = n.kind === 'vsymbol' ? (depth < 3 ? renderSymbol(n, ctx, depth + 1) : null) : n.kind === 'text' ? textType.render(n, ctx) : renderPaint(n)
+  return (
+    <Group key={n.id} x={n.x} y={n.y} rotation={n.rotation ?? 0} scaleX={n.scaleX ?? 1} scaleY={n.scaleY ?? 1} listening={false}>
+      {body}
+    </Group>
+  )
+}
+
+function renderSymbol(n: SymbolNode, ctx: RenderContext, depth = 0) {
+  const sym = symbolLib.get(n.symbolId)
+  if (!sym) return <Rect width={n.width} height={n.height} stroke="#e03170" strokeWidth={1} dash={[4, 3]} fill="transparent" />
+  return (
+    <Group>
+      {/* Grab the whole box, also between the pieces. */}
+      <Rect width={n.width} height={n.height} fill="transparent" />
+      <Group scaleX={n.width / (sym.width || 1)} scaleY={n.height / (sym.height || 1)} listening={false}>
+        {sym.nodes.map((p) => renderPart(p, ctx, depth))}
+      </Group>
+    </Group>
+  )
+}
+
+const symbolType: NodeType<SymbolNode> = {
+  label: 'Symbol',
+  render: (n, ctx) => renderSymbol(n, ctx),
+  bounds: (n) => ({ x: 0, y: 0, width: n.width, height: n.height }),
+  resize: (n, sx, sy) => ({ ...n, width: Math.max(2, n.width * sx), height: Math.max(2, n.height * sy) }),
+}
+
+export const VECTOR_NODE_TYPES = { ...BUILTIN_NODE_TYPES, vshape: shapeType, vpath: pathType, text: textType, vsymbol: symbolType }

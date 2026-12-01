@@ -14,6 +14,7 @@ import {
   ChevronDown,
   ChevronUp,
   Combine,
+  Component,
   Copy,
   Download,
   FileUp,
@@ -31,6 +32,7 @@ import {
   Magnet,
   MousePointer2,
   PanelRightClose,
+  Pencil,
   PanelRightOpen,
   PenTool,
   PictureInPicture2,
@@ -57,6 +59,7 @@ import { useDocument, useProjectStore } from '@/core/state'
 import {
   addNodes,
   CanvasEditor,
+  createScene,
   deleteNodes,
   fitRect,
   handTool,
@@ -81,6 +84,7 @@ import { FloatingPanel, useSpot } from '@/shared/sketch/FloatingPanel'
 import { Modal } from '@/shared/ui'
 import { anchorsOf, geomReady, loadGeom, offset, outline, combine, type CombineMode } from './geom'
 import {
+  createSymbolLib,
   createVectorDoc,
   geomOf,
   gradientGeometry,
@@ -91,6 +95,7 @@ import {
   OUTLINE_DARK,
   PRESETS,
   SNAP_DEFAULTS,
+  SYMBOLS_DOC,
   startFrom,
   toSvg,
   type GuideLine,
@@ -99,6 +104,9 @@ import {
   type PathNode,
   type Preset,
   type ShapeNode,
+  type SymbolLib,
+  type SymbolNode,
+  type VSymbol,
   type SnapKind,
   type VectorDoc,
   type VectorNode,
@@ -108,10 +116,10 @@ import { applyMatrix, mapPaths, nodeMatrix, pathD, removeAnchor, toggleSmooth, t
 import { buildTargets, snapMove, snapPoint, snapResize, type Guide, type SnapPrefs, type SnapTargets } from './snap'
 import { END_KINDS, endsOf, hasOpenLine, samplePath, strokeStyle, taperD, type DashKind, type EndKind, type LineCap, type LineJoin, type StrokeAlign, type Taper } from './stroke'
 import { importSvg } from './svgImport'
-import { syncRepeats, withCopies, type Repeat, type RepeatKind } from './repeat'
+import { decompose, mul, syncRepeats, withCopies, type Repeat, type RepeatKind } from './repeat'
 import { combineNodes, expandGroups, eyedropperTool, gradientTool, lineTool, lookOf, pathNode, penTool, pencilTool, pointsTool, shapeBuilderTool, vectorSelectTool, withPaths, type PointPick, type Snapper } from './tools'
 import { ColourButton, CombineIcon, EndIcon, GradientEditor, MenuButton, NumBox, Ruler, Seg, ShapeIcon, Slider } from './ui'
-import { VECTOR_NODE_TYPES } from './nodeTypes'
+import { setSymbolLibrary, VECTOR_NODE_TYPES } from './nodeTypes'
 import { SHAPE_DEFAULTS, SHAPE_LABEL, SHAPE_SLIDERS, SHAPES, shapePath, type ShapeKind } from './shapes'
 import './vector.css'
 import { atlasGrid, godotAtlasTexture } from '../card-designer/exportFormats'
@@ -229,9 +237,9 @@ function dataUrlBytes(url: string) {
 }
 
 /** A Vector drawing as a canvas with its longest side `size` px, drawn from its SVG. shortcut: text uses a fallback font (an SVG picture can't load app fonts), render on the canvas if icons with text look off. */
-async function svgCanvas(d: Pick<VectorDoc, 'artboard' | 'scene'>, size: number) {
+async function svgCanvas(d: Pick<VectorDoc, 'artboard' | 'scene'>, size: number, symbols?: SymbolLib) {
   const img = new Image()
-  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(toSvg(d))}`
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(toSvg(d, symbols))}`
   await img.decode()
   const k = size / Math.max(d.artboard.width, d.artboard.height)
   const c = document.createElement('canvas')
@@ -331,6 +339,9 @@ function outlineSamples(n: PaintNode): XY[] {
 
 export default function View({ documentId, active }: PanelProps) {
   const doc = useDocument<VectorDoc>('vector', documentId!, createVectorDoc)
+  const lib = useDocument<SymbolLib>('vector', SYMBOLS_DOC, createSymbolLib)
+  const symbols = lib.data?.symbols
+  const [symEdit, setSymEdit] = useState<{ inst: SymbolNode; before: Set<string> } | null>(null)
   const title = useProjectStore((s) => s.meta?.documents.find((x) => x.id === documentId)?.title ?? 'Vector')
   const canvas = useCanvasState()
   const apiRef = useRef<CanvasApi<VectorNode> | null>(null)
@@ -362,6 +373,8 @@ export default function View({ documentId, active }: PanelProps) {
   const rootRef = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const boxRef = useRef<HTMLDivElement>(null)
+  const thumbs = useRef(new WeakMap<object, string>())
+  const layerThumbs = useRef(new WeakMap<object, Map<string, string>>())
 
   useEffect(() => void loadGeom().catch(() => setMsg('The shape maths could not start, so combining shapes is off.')), [])
   useEffect(() => {
@@ -636,6 +649,15 @@ export default function View({ documentId, active }: PanelProps) {
 
   // Game-size preview: real small renders, so blur and lost details show up honestly. Waits until changes stop.
   const scene = d?.scene
+  // Placed symbols are drawn from the project's symbols: when those change, the canvas gets new symbol items to redraw.
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- a fresh cache whenever the symbols change
+  const symClones = useMemo(() => new WeakMap<VectorNode, VectorNode>(), [symbols])
+  const canvasScene = useMemo(() => {
+    setSymbolLibrary(symbols ?? [])
+    if (!scene?.nodes.some((n) => n.kind === 'vsymbol')) return scene
+    const clone = (n: VectorNode) => symClones.get(n) ?? (symClones.set(n, { ...n }), symClones.get(n)!)
+    return { ...scene, nodes: scene.nodes.map((n) => (n.kind === 'vsymbol' ? clone(n) : n)) }
+  }, [scene, symbols, symClones])
   const art = d?.artboard
   useEffect(() => {
     if (!scene || !art || !previewOpen) return
@@ -678,14 +700,14 @@ export default function View({ documentId, active }: PanelProps) {
   const paints = sel.filter(isPaint)
   const texts = sel.filter((n): n is VTextNode => n.kind === 'text')
   const editing = editId ? d.scene.nodes.find((n): n is PathNode => n.id === editId && n.kind === 'vpath') : undefined
-  const lookNow: Look = first ? (isPaint(first) ? first : { fillColor: first.textColor }) : newLook
+  const lookNow: Look = first ? (isPaint(first) ? first : first.kind === 'text' ? { fillColor: first.textColor } : newLook) : newLook
   const tool = canvas.toolId
 
   const setScene = (fn: (s: Scene<VectorNode>) => Scene<VectorNode>) => update((x) => ({ ...x, scene: fn(x.scene) }))
 
   const patch = (p: (n: Look) => Look, textPatch?: (n: VTextNode) => Partial<VTextNode>, undoStep = false) => {
     if (!sel.length) return setNewLook((l) => ({ ...l, ...p(l) }))
-    const fn = (x: VectorDoc) => ({ ...x, scene: updateNodes(x.scene, selIds, (n) => (isPaint(n) ? ({ ...n, ...p(n) } as VectorNode) : textPatch ? ({ ...n, ...textPatch(n) } as VectorNode) : n)) })
+    const fn = (x: VectorDoc) => ({ ...x, scene: updateNodes(x.scene, selIds, (n) => (isPaint(n) ? ({ ...n, ...p(n) } as VectorNode) : textPatch && n.kind === 'text' ? ({ ...n, ...textPatch(n) } as VectorNode) : n)) })
     if (undoStep) update(fn)
     else tweak(fn)
   }
@@ -840,6 +862,7 @@ export default function View({ documentId, active }: PanelProps) {
         if (next.kind === 'vshape') next = { ...next, width: w, height: h }
         else if (next.kind === 'vpath') next = { ...next, paths: mapPaths(next.paths, ([x, y]) => [(x * w) / next.width, (y * h) / (next as PathNode).height]), width: w, height: h }
         else if (next.kind === 'text' && p.width !== undefined) next = { ...next, width: w, autoWidth: undefined }
+        else if (next.kind === 'vsymbol') next = { ...next, width: w, height: h }
         return next
       }),
     )
@@ -883,6 +906,133 @@ export default function View({ documentId, active }: PanelProps) {
       return { cx: d.artboard.width / 2, cy: d.artboard.height / 2, count: 6, cols: 3, rows: 1, stepX: Math.round((b?.width ?? 32) + gap), stepY: Math.round((b?.height ?? 32) + gap), ...r, kind }
     })
   const makeSeparate = () => setRepeat(() => undefined)
+  // ---------- symbols ----------
+
+  const symOf = (id: string) => symbols?.find((x) => x.id === id)
+  const thisInst = sel.length === 1 && first?.kind === 'vsymbol' ? first : undefined
+  /** A symbol's items placed where an instance is, as normal items with new ids. */
+  const unpack = (inst: SymbolNode): VectorNode[] => {
+    const sym = symOf(inst.symbolId)
+    if (!sym) return []
+    const m = mul(nodeMatrix(inst), [inst.width / (sym.width || 1), 0, 0, inst.height / (sym.height || 1), 0, 0])
+    // shortcut: a symbol stretched unevenly and turned would skew its turned pieces; they come out unskewed. Fine for icons.
+    return sym.nodes.map((n) => ({ ...structuredClone(n), id: newId(), layerId: inst.layerId, ...decompose(mul(m, nodeMatrix(n))) }) as VectorNode)
+  }
+  const makeSymbol = async () => {
+    const api = apiRef.current
+    if (!api || !sel.length) return
+    const name = await promptDialog('Name of the new symbol (you can use it in every Vector drawing of this project)', sel.length === 1 ? (first?.name ?? 'Symbol') : 'Symbol')
+    if (name === null) return
+    const all = d.scene.nodes.filter((n) => selIds.includes(n.id) || (n.linked && selIds.includes(n.linked.from)))
+    const box = unionBox(all.map((n) => api.getWorldBounds(n.id)).filter((b): b is Rect => !!b))
+    if (!box) return
+    const sym: VSymbol = { id: newId(), name: name.trim() || 'Symbol', width: Math.max(1, box.width), height: Math.max(1, box.height), nodes: all.map((n) => ({ ...structuredClone(n), x: n.x - box.x, y: n.y - box.y, repeat: undefined, linked: undefined, groupId: undefined }) as VectorNode) }
+    lib.update((l) => ({ symbols: [...l.symbols, sym] }))
+    const inst: SymbolNode = { id: newId(), kind: 'vsymbol', layerId: all[0].layerId, symbolId: sym.id, name: sym.name, x: box.x, y: box.y, width: sym.width, height: sym.height }
+    const gone = new Set(all.map((n) => n.id))
+    setScene((sc) => {
+      const at = sc.nodes.findIndex((n) => gone.has(n.id))
+      const nodes = sc.nodes.filter((n) => !gone.has(n.id))
+      nodes.splice(Math.max(0, Math.min(at, nodes.length)), 0, inst)
+      return { ...sc, nodes }
+    })
+    canvas.setSelection([inst.id])
+  }
+  /** Replaces a placed symbol with its pieces; with `edit`, Done puts them back into the symbol for every drawing. */
+  const openSymbol = (inst: SymbolNode, edit: boolean) => {
+    const parts = unpack(inst)
+    if (!parts.length) return setMsg('This symbol was deleted, so there is nothing to take out.')
+    if (edit) setSymEdit({ inst, before: new Set(d.scene.nodes.filter((n) => n.id !== inst.id).map((n) => n.id)) })
+    setScene((sc) => {
+      const at = sc.nodes.findIndex((n) => n.id === inst.id)
+      const nodes = [...sc.nodes]
+      nodes.splice(at, 1, ...parts)
+      return { ...sc, nodes }
+    })
+    canvas.setSelection(parts.map((n) => n.id))
+  }
+  const finishSymbol = () => {
+    const api = apiRef.current
+    if (!api || !symEdit) return
+    const parts = d.scene.nodes.filter((n) => !symEdit.before.has(n.id))
+    setSymEdit(null)
+    const box = unionBox(parts.map((n) => api.getWorldBounds(n.id)).filter((b): b is Rect => !!b))
+    if (!box) return
+    const sid = symEdit.inst.symbolId
+    lib.update((l) => ({ symbols: l.symbols.map((x) => (x.id === sid ? { ...x, width: Math.max(1, box.width), height: Math.max(1, box.height), nodes: parts.map((n) => ({ ...structuredClone(n), x: n.x - box.x, y: n.y - box.y, linked: undefined, repeat: undefined, groupId: undefined }) as VectorNode) } : x)) }))
+    const inst: SymbolNode = { ...symEdit.inst, x: box.x, y: box.y, width: Math.max(1, box.width), height: Math.max(1, box.height), rotation: 0, scaleX: 1, scaleY: 1 }
+    const gone = new Set(parts.map((n) => n.id))
+    setScene((sc) => {
+      const at = sc.nodes.findIndex((n) => gone.has(n.id))
+      const nodes = sc.nodes.filter((n) => !gone.has(n.id))
+      nodes.splice(Math.max(0, Math.min(at, nodes.length)), 0, inst)
+      return { ...sc, nodes }
+    })
+    canvas.setSelection([inst.id])
+  }
+  const placeSymbol = (sym: VSymbol) => {
+    const k = Math.min(1, (Math.min(d.artboard.width, d.artboard.height) * 0.6) / Math.max(sym.width, sym.height))
+    const w = Math.round(sym.width * k)
+    const h = Math.round(sym.height * k)
+    const inst: SymbolNode = { id: newId(), kind: 'vsymbol', layerId: activeLayerId, symbolId: sym.id, name: sym.name, x: Math.round((d.artboard.width - w) / 2), y: Math.round((d.artboard.height - h) / 2), width: w, height: h }
+    setScene((sc) => addNodes(sc, [inst]))
+    canvas.setSelection([inst.id])
+    canvas.setToolId('select')
+  }
+  const renameSymbol = async (sym: VSymbol) => {
+    const name = await promptDialog('Rename the symbol', sym.name)
+    if (name?.trim()) lib.update((l) => ({ symbols: l.symbols.map((x) => (x.id === sym.id ? { ...x, name: name.trim() } : x)) }))
+  }
+  const deleteSymbol = async (sym: VSymbol) => {
+    if (!(await confirmDialog({ title: `Delete the symbol “${sym.name}”?`, message: 'Drawings that use it show an empty red box in its place. Turn those into shapes first to keep them.', confirmLabel: 'Delete', danger: true }))) return
+    lib.update((l) => ({ symbols: l.symbols.filter((x) => x.id !== sym.id) }))
+  }
+  const symbolThumb = (sym: VSymbol) => {
+    const sc = createScene()
+    const inst: SymbolNode = { id: 'p', kind: 'vsymbol', layerId: sc.layers[0].id, symbolId: sym.id, x: 0, y: 0, width: sym.width, height: sym.height }
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(toSvg({ artboard: { width: sym.width, height: sym.height }, scene: { ...sc, nodes: [inst] } as Scene<VectorNode> }, lib.data))}`
+  }
+
+  const symbolSection = (
+    <section className="vec-section">
+      <h3>Symbols</h3>
+      <p className="vec-muted vec-small">Pieces you reuse (a gem, a frame, a badge) in every Vector drawing of this project. Change a symbol once and every drawing with it changes.</p>
+      {sel.length > 0 && !thisInst && (
+        <button className="btn vec-small-btn" title="Turn the selection into a symbol you can place again anywhere" onClick={() => void makeSymbol()}>
+          <Component size={14} /> Make a symbol from the selection
+        </button>
+      )}
+      {thisInst && (
+        <div className="vec-row vec-wrap">
+          <button className="btn vec-small-btn" title="Change the symbol; every drawing that uses it changes too" onClick={() => openSymbol(thisInst, true)}>
+            Edit the symbol
+          </button>
+          <button className="btn vec-small-btn" title="Only here: becomes normal shapes, no longer linked to the symbol" onClick={() => openSymbol(thisInst, false)}>
+            <Unlink size={14} /> Turn into shapes
+          </button>
+        </div>
+      )}
+      {!!symbols?.length && (
+        <div className="vec-symbols">
+          {symbols.map((sym) => (
+            <div key={sym.id} className="vec-symbol">
+              <button className="vec-symbol-pick" title={`Place “${sym.name}” in the middle of the drawing`} onClick={() => placeSymbol(sym)}>
+                <img src={symbolThumb(sym)} alt="" />
+                <span>{sym.name}</span>
+              </button>
+              <button className="vec-tool" title="Rename" aria-label={`Rename ${sym.name}`} onClick={() => void renameSymbol(sym)}>
+                <Pencil size={13} />
+              </button>
+              <button className="vec-tool" title="Delete the symbol" aria-label={`Delete ${sym.name}`} onClick={() => void deleteSymbol(sym)}>
+                <Trash2 size={13} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+
   const removeCopies = () => {
     setScene((sc) => ({ ...sc, nodes: sc.nodes.filter((n) => !(n.linked && selIds.includes(n.linked.from))).map((n) => (selIds.includes(n.id) ? ({ ...n, repeat: undefined } as VectorNode) : n)) }))
   }
@@ -1175,7 +1325,7 @@ export default function View({ documentId, active }: PanelProps) {
       let name = safeFileName(m.title, 'icon')
       for (let i = 2; used.has(name); i++) name = `${safeFileName(m.title, 'icon')} ${i}`
       used.add(name)
-      icons.push([name, await svgCanvas(v, size)])
+      icons.push([name, await svgCanvas(v, size, lib.data)])
     }
     const { cols, rows } = atlasGrid(icons.length)
     const cell = size
@@ -1194,7 +1344,7 @@ export default function View({ documentId, active }: PanelProps) {
     await saveBinaryFile({ title: 'Export for Godot', defaultName: 'icons Godot.zip', bytes: zipSync(files), filter: { name: 'ZIP', extensions: ['zip'] } })
   }
 
-  const saveSvg = () => saveTextFile({ title: 'Save SVG', defaultName: `${safeFileName(title, 'Vector')}.svg`, text: toSvg(d), filter: { name: 'SVG', extensions: ['svg'] } })
+  const saveSvg = () => saveTextFile({ title: 'Save SVG', defaultName: `${safeFileName(title, 'Vector')}.svg`, text: toSvg(d, lib.data), filter: { name: 'SVG', extensions: ['svg'] } })
 
   const setArt = (p: Partial<VectorDoc['artboard']>) => tweak((x) => ({ ...x, artboard: { ...x.artboard, ...p } }))
 
@@ -1205,7 +1355,6 @@ export default function View({ documentId, active }: PanelProps) {
 
   const overlay = (api: CanvasApi<VectorNode>, shown: Scene<VectorNode>) => {
     const ed = editId ? shown.nodes.find((n): n is PathNode => n.id === editId && n.kind === 'vpath') : undefined
-    const lines = snapUi?.guides ?? []
     return (
       <>
         <div className="vec-artboard" style={{ width: d.artboard.width, height: d.artboard.height, boxShadow: `0 0 0 ${1.5 / s}px var(--accent)` }} />
@@ -1214,56 +1363,6 @@ export default function View({ documentId, active }: PanelProps) {
             className="vec-grid"
             style={{ width: d.artboard.width, height: d.artboard.height, backgroundSize: `${gs}px ${gs}px`, backgroundImage: `linear-gradient(to right, var(--vec-grid) ${1 / s}px, transparent ${1 / s}px), linear-gradient(to bottom, var(--vec-grid) ${1 / s}px, transparent ${1 / s}px)` }}
           />
-        )}
-        {guidesShown && (
-          <svg className="vec-overlay vec-guides">
-            {guides.map((g) =>
-              pull?.id === g.id ? null : g.axis === 'x' ? (
-                <line key={g.id} x1={g.at} x2={g.at} y1={-1e5} y2={1e5} strokeWidth={1 / s} onPointerDown={(e) => startGuide(e, 'x', g.id)} onDoubleClick={() => void typeGuide(g)}>
-                  <title>Guide: drag to move, drag onto the ruler to remove, double-click to type its place</title>
-                </line>
-              ) : (
-                <line key={g.id} y1={g.at} y2={g.at} x1={-1e5} x2={1e5} strokeWidth={1 / s} onPointerDown={(e) => startGuide(e, 'y', g.id)} onDoubleClick={() => void typeGuide(g)}>
-                  <title>Guide: drag to move, drag onto the ruler to remove, double-click to type its place</title>
-                </line>
-              ),
-            )}
-          </svg>
-        )}
-        {pull && !pull.out && (
-          <svg className="vec-overlay" aria-hidden>
-            {pull.axis === 'x' ? <line x1={pull.at} x2={pull.at} y1={-1e5} y2={1e5} stroke="#15aabf" strokeWidth={1 / s} /> : <line y1={pull.at} y2={pull.at} x1={-1e5} x2={1e5} stroke="#15aabf" strokeWidth={1 / s} />}
-          </svg>
-        )}
-        {lines.length > 0 && (
-          <svg className="vec-overlay" aria-hidden>
-            {lines.map((g, i) =>
-              g.gap ? (
-                g.gap.axis === 'x' ? (
-                  <g key={i} stroke="#e03170" strokeWidth={1.5 / s}>
-                    <line x1={g.gap.from} x2={g.gap.to} y1={g.gap.at} y2={g.gap.at} />
-                    <line x1={g.gap.from} x2={g.gap.from} y1={g.gap.at - 4 / s} y2={g.gap.at + 4 / s} />
-                    <line x1={g.gap.to} x2={g.gap.to} y1={g.gap.at - 4 / s} y2={g.gap.at + 4 / s} />
-                  </g>
-                ) : (
-                  <g key={i} stroke="#e03170" strokeWidth={1.5 / s}>
-                    <line y1={g.gap.from} y2={g.gap.to} x1={g.gap.at} x2={g.gap.at} />
-                    <line y1={g.gap.from} y2={g.gap.from} x1={g.gap.at - 4 / s} x2={g.gap.at + 4 / s} />
-                    <line y1={g.gap.to} y2={g.gap.to} x1={g.gap.at - 4 / s} x2={g.gap.at + 4 / s} />
-                  </g>
-                )
-              ) : g.x !== undefined ? (
-                <line key={i} x1={g.x} x2={g.x} y1={-1e5} y2={1e5} stroke="#e03170" strokeWidth={1 / s} strokeDasharray={`${4 / s} ${3 / s}`} />
-              ) : (
-                <line key={i} y1={g.y} y2={g.y} x1={-1e5} x2={1e5} stroke="#e03170" strokeWidth={1 / s} strokeDasharray={`${4 / s} ${3 / s}`} />
-              ),
-            )}
-          </svg>
-        )}
-        {snapUi?.label && snapUi.at && (
-          <div className="vec-snap-label" style={{ left: snapUi.at[0], top: snapUi.at[1], transform: `scale(${1 / s}) translate(10px, 10px)` }}>
-            {snapUi.label}
-          </div>
         )}
         {tool === 'gradient' &&
           shown.nodes
@@ -1305,6 +1404,62 @@ export default function View({ documentId, active }: PanelProps) {
   const lineTools = tool === 'line' || tool === 'pen' || tool === 'pencil'
   const openLines = sel.length ? paints.some((n) => n.kind === 'vpath' && hasOpenLine(n.paths)) : true
   const closedOnly = sel.length > 0 && paints.length > 0 && paints.every((n) => n.kind === 'vshape' || n.paths.every((p) => p.closed))
+
+  // Snap lines in screen pixels, on whole pixels: one sharp solid line at any zoom (drawn in the zoomed drawing they blur).
+  const px = (w: number, o: number) => Math.round(w * s + o) + 0.5
+  const snapLines = snapUi?.guides ?? []
+  // Guides too: sharp lines in screen pixels, grabbed with the select tool.
+  const guideTip = 'Guide: drag to move, drag onto the ruler to remove, double-click to type its place'
+  const guideLayer = (guidesShown && guides.length > 0) || (pull && !pull.out) ? (
+    <svg className="vec-snaplayer vec-guides" aria-hidden={!guidesShown} shapeRendering="crispEdges">
+      {guidesShown &&
+        guides.map((g) =>
+          pull?.id === g.id ? null : g.axis === 'x' ? (
+            <g key={g.id} onPointerDown={(e) => startGuide(e, 'x', g.id)} onDoubleClick={() => void typeGuide(g)}>
+              <title>{guideTip}</title>
+              <line x1={px(g.at, v.x)} x2={px(g.at, v.x)} y1={0} y2="100%" />
+              <line className="vec-guide-hit" x1={px(g.at, v.x)} x2={px(g.at, v.x)} y1={0} y2="100%" />
+            </g>
+          ) : (
+            <g key={g.id} onPointerDown={(e) => startGuide(e, 'y', g.id)} onDoubleClick={() => void typeGuide(g)}>
+              <title>{guideTip}</title>
+              <line y1={px(g.at, v.y)} y2={px(g.at, v.y)} x1={0} x2="100%" />
+              <line className="vec-guide-hit" y1={px(g.at, v.y)} y2={px(g.at, v.y)} x1={0} x2="100%" />
+            </g>
+          ),
+        )}
+      {pull && !pull.out && (pull.axis === 'x' ? <line x1={px(pull.at, v.x)} x2={px(pull.at, v.x)} y1={0} y2="100%" /> : <line y1={px(pull.at, v.y)} y2={px(pull.at, v.y)} x1={0} x2="100%" />)}
+    </svg>
+  ) : null
+  const snapLayer = (snapLines.length > 0 || snapUi?.label) && (
+    <svg className="vec-snaplayer" aria-hidden shapeRendering="crispEdges">
+      {snapLines.map((g, i) => {
+        if (g.gap) {
+          const at = px(g.gap.at, g.gap.axis === 'x' ? v.y : v.x)
+          const [a, b] = g.gap.axis === 'x' ? [px(g.gap.from, v.x), px(g.gap.to, v.x)] : [px(g.gap.from, v.y), px(g.gap.to, v.y)]
+          return g.gap.axis === 'x' ? (
+            <g key={i}>
+              <line x1={a} x2={b} y1={at} y2={at} />
+              <line x1={a} x2={a} y1={at - 5} y2={at + 5} />
+              <line x1={b} x2={b} y1={at - 5} y2={at + 5} />
+            </g>
+          ) : (
+            <g key={i}>
+              <line y1={a} y2={b} x1={at} x2={at} />
+              <line y1={a} y2={a} x1={at - 5} x2={at + 5} />
+              <line y1={b} y2={b} x1={at - 5} x2={at + 5} />
+            </g>
+          )
+        }
+        return g.x !== undefined ? <line key={i} x1={px(g.x, v.x)} x2={px(g.x, v.x)} y1={0} y2="100%" /> : <line key={i} y1={px(g.y!, v.y)} y2={px(g.y!, v.y)} x1={0} x2="100%" />
+      })}
+      {snapUi?.label && snapUi.at && (
+        <foreignObject x={Math.round(snapUi.at[0] * s + v.x) + 10} y={Math.round(snapUi.at[1] * s + v.y) + 10} width={160} height={24}>
+          <span className="vec-snap-label">{snapUi.label}</span>
+        </foreignObject>
+      )}
+    </svg>
+  )
 
   // ---------- the bar over the selection ----------
 
@@ -1356,6 +1511,11 @@ export default function View({ documentId, active }: PanelProps) {
       {grouped && (
         <button className="vec-tool" title="Ungroup (Ctrl+Shift+G)" aria-label="Ungroup" onClick={ungroup}>
           <Ungroup size={16} />
+        </button>
+      )}
+      {thisInst && (
+        <button className="btn vec-small-btn" title="Change the symbol; every drawing that uses it changes too" onClick={() => openSymbol(thisInst, true)}>
+          Edit the symbol
         </button>
       )}
       {repeatOf && (
@@ -1714,8 +1874,33 @@ export default function View({ documentId, active }: PanelProps) {
           </div>
         </section>
       )}
+      {symbolSection}
     </>
   )
+
+  // Small pictures in the layers list: the layer on the whole drawing, each item fitted into its own box.
+  const svgUrl = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+  const shownLayers = d.scene.layers.map((l) => ({ ...l, hidden: false }))
+  const itemThumb = (n: VectorNode) => {
+    const hit = thumbs.current.get(n)
+    if (hit) return hit
+    const b = apiRef.current?.getWorldBounds(n.id)
+    if (!b) return undefined
+    const pad = (isPaint(n) ? (n.strokeWidth ?? 0) : 0) + 1
+    const url = svgUrl(toSvg({ artboard: { width: Math.max(1, b.width + pad * 2), height: Math.max(1, b.height + pad * 2) }, scene: { ...d.scene, layers: shownLayers, nodes: [{ ...n, hidden: false, x: n.x - b.x + pad, y: n.y - b.y + pad }] } }, lib.data))
+    thumbs.current.set(n, url)
+    return url
+  }
+  const layerThumb = (id: string) => {
+    let per = layerThumbs.current.get(d.scene)
+    if (!per) layerThumbs.current.set(d.scene, (per = new Map()))
+    let url = per.get(id)
+    if (!url) {
+      url = svgUrl(toSvg({ artboard: { width: d.artboard.width, height: d.artboard.height }, scene: { ...d.scene, layers: shownLayers.filter((l) => l.id === id), nodes: d.scene.nodes.filter((n) => n.layerId === id).map((n) => ({ ...n, hidden: false })) } }, lib.data))
+      per.set(id, url)
+    }
+    return url
+  }
 
   const layersPanel = (
     <LayersPanel
@@ -1730,6 +1915,11 @@ export default function View({ documentId, active }: PanelProps) {
       activeLayerId={activeLayerId}
       onActiveLayer={(id) => (canvas.setActiveLayerId(id), canvas.setSelection([]))}
       onClose={() => setLayersShown(false)}
+      layerPreview={(l) => <img className="vec-thumb" src={layerThumb(l.id)} alt="" />}
+      itemPreview={(n) => {
+        const src = itemThumb(n as unknown as VectorNode)
+        return src ? <img className="vec-thumb" src={src} alt="" /> : null
+      }}
     />
   )
 
@@ -1942,7 +2132,7 @@ export default function View({ documentId, active }: PanelProps) {
             )}
             <div className={`vec-canvas${tool === 'select' ? ' guides-live' : ''}`} ref={boxRef} style={artStyle}>
               <CanvasEditor<VectorNode>
-                scene={d.scene}
+                scene={canvasScene ?? d.scene}
                 onChange={onCanvasChange}
                 onUndo={doc.undo}
                 onRedo={doc.redo}
@@ -1962,7 +2152,17 @@ export default function View({ documentId, active }: PanelProps) {
                 layerScoped
                 ariaLabel="Vector drawing"
               />
+              {guideLayer}
+              {snapLayer}
               {selectionBar}
+              {symEdit && (
+                <div className="vec-symedit" role="status" onPointerDown={stop}>
+                  Editing the symbol “{symOf(symEdit.inst.symbolId)?.name ?? 'Symbol'}”: change, add or remove pieces, then
+                  <button className="btn btn-primary vec-small-btn" onClick={finishSymbol}>
+                    Done
+                  </button>
+                </div>
+              )}
               {pointsBar}
               {msg && (
                 <div className="vec-msg" role="status" onClick={() => setMsg(null)}>
