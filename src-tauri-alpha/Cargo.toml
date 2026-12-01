@@ -1,6 +1,6 @@
 [package]
 name = "egd-alpha"
-version = "0.36.0-3"
+version = "0.36.0-4"
 description = "Eve.Lopment Games Designer on Tauri 3 with a bundled Chromium (alpha, Linux)"
 edition = "2021"
 
