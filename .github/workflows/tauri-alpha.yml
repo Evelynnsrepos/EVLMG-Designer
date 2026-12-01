@@ -60,7 +60,7 @@ jobs:
           find src-tauri-alpha/target/release/bundle -maxdepth 2 -type f \( -name '*Alpha*.deb' -o -name '*Alpha*.AppImage' -o -name '*.exe' -o -name '*.dmg' \) -exec cp {} alpha-files/ \;
           ls -la alpha-files
           test -n "$(ls alpha-files)"
-      - if: ${{ !inputs.release }}
+      - if: ${{ !inputs.release || runner.os == 'Linux' }}
         uses: actions/upload-artifact@v4
         with:
           name: tauri-alpha-${{ matrix.os }}
@@ -72,6 +72,59 @@ jobs:
         run: |
           v=$(node -p "require('./package.json').version")
           gh release upload "v$v" alpha-files/* --clobber -R ${{ github.repository }}
+
+  # Flatpak, repackaged from the .deb above.
+  flatpak:
+    needs: build
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tauri-alpha-ubuntu-24.04
+          path: alpha-files
+      - run: cp alpha-files/*Alpha*.deb packaging/tauri-alpha/alpha.deb && cp packaging/flatpak/git-host.sh packaging/tauri-alpha/
+      # Same as flatpak.yml: the image's runtimes are read-only, a copy can be updated.
+      - run: |
+          cp -a /var/lib/flatpak "$RUNNER_TEMP/flatpak"
+          echo "FLATPAK_SYSTEM_DIR=$RUNNER_TEMP/flatpak" >> "$GITHUB_ENV"
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: egd-alpha.flatpak
+          manifest-path: packaging/tauri-alpha/io.github.evelynnsrepos.egd.alpha.yml
+          cache-key: flatpak-alpha-${{ github.sha }}
+          upload-artifact: false
+      - name: Every library the app needs is there
+        run: |
+          flatpak --user remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak --user install -y --noninteractive flathub org.gnome.Platform//50
+          flatpak --user install -y --noninteractive egd-alpha.flatpak
+          missing=$(flatpak run --command=sh io.github.evelynnsrepos.egd.alpha -c 'ldd /app/lib/egd-alpha/egd-alpha /app/lib/egd-alpha/libcef.so | grep "not found"; command -v zypak-wrapper || echo "zypak-wrapper not found"' | grep "not found" || true)
+          echo "$missing"
+          test -z "$missing"
+      - name: Name it
+        run: |
+          v=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' package.json | head -1)
+          mkdir out && mv egd-alpha.flatpak "out/Evelopment.Games.Designer.Alpha_${v}_x86_64.flatpak"
+      - if: ${{ !inputs.release }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tauri-alpha-flatpak
+          path: out
+          retention-days: 1
+      - if: ${{ inputs.release }}
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          f=$(ls out/*.flatpak); name=$(basename "$f")
+          v=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' package.json | head -1)
+          api=https://api.github.com/repos/${{ github.repository }}
+          id=$(curl -fsSL -H "Authorization: Bearer $TOKEN" "$api/releases/tags/v$v" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+          curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/octet-stream" --data-binary @"$f" \
+            "https://uploads.github.com/repos/${{ github.repository }}/releases/$id/assets?name=$name" > /dev/null
 
   # The alpha's own update file: tells alpha users about new alpha builds (they download them from the release page).
   update-file:
