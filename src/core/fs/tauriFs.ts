@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core'
 import { appDataDir, dirname, documentDir, join, pictureDir } from '@tauri-apps/api/path'
 import { open } from '@tauri-apps/plugin-dialog'
 import * as fs from '@tauri-apps/plugin-fs'
@@ -83,8 +84,9 @@ export class TauriFs implements FileSystem {
     rememberFolder(await dirname(result))
     return result
   }
-  revealInFolder(path: string) {
-    return revealItemInDir(path)
+  async revealInFolder(path: string) {
+    // Tauri 3 (the Linux "Tauri alpha" build) renamed the command; same arguments.
+    await revealItemInDir(path).catch(() => invoke('plugin:opener|reveal_items_in_dir', { paths: [path] }))
   }
   async pickFiles(title: string, extensions: string[]) {
     const result = await open({ multiple: true, title, filters: extensions.length ? [{ name: 'Files', extensions }] : undefined, defaultPath: await startFolder(pictureDir) })
