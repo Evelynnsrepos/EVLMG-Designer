@@ -15,9 +15,9 @@ import { leaves } from '../workspace/layoutTree'
 import { BOARD_TOOLS, setScale } from '../workspace/ToolHelp'
 import './hotwheel.css'
 
-/** Linux (WebKitGTK), over Draw only: the wheel is plain, with no animations, liquid goo filter or shadow. Their
+/** Linux (WebKitGTK, not the Tauri 3 Chromium build), over Draw only: the wheel is plain, with no animations, liquid goo filter or shadow. Their
  *  repaints over Draw's GPU canvas glitch there (squashed or blank picture). Elsewhere it stays animated and liquid. */
-const webkitGtk = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)
+const webkitGtk = /Linux/.test(navigator.userAgent) && !/Android|Chrome\//.test(navigator.userAgent)
 const plainOver = (panel: Panel | null) => webkitGtk && panel?.type === 'sketch'
 
 
