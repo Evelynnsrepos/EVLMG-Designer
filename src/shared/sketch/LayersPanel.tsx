@@ -34,7 +34,7 @@ import type { AdjustValues } from './adjust/filters'
 import type { OutlineSettings } from './outline'
 import { defaultValues, filterDef } from './adjust/filters'
 import type { LayerAdjust } from './model'
-import { BLEND_MODES, backgroundOf, newLayer, nextLayerName, updateLayer, withBackground, type BlendMode, type SketchDoc, type SketchLayer } from './model'
+import { BLEND_MODES, newLayer, nextLayerName, updateLayer, type BlendMode, type SketchDoc, type SketchLayer } from './model'
 
 const UI = {
   layers: 'Layers',
@@ -101,10 +101,6 @@ const UI = {
   blend: 'Blend mode',
   moveUp: 'Move up',
   moveDown: 'Move down',
-  background: 'Background colour',
-  backgroundShow: 'Show the background colour',
-  backgroundHide: 'Hide the background colour (see-through, also in exports)',
-  backgroundPick: 'Pick the background colour',
 }
 
 /** What the layer list needs from the editor. */
@@ -681,32 +677,6 @@ export function LayersPanel({ host, headerExtra }: { host: LayerHost; headerExtr
             </div>
           )
         })}
-        {/* The background colour sits under every layer; switched off, the canvas is see-through. */}
-        <div className="sketch-layer sketch-background-layer">
-          <div className="sketch-layer-row">
-            <button
-              className="icon-btn"
-              title={doc.backgroundColor ? UI.backgroundHide : UI.backgroundShow}
-              aria-label={doc.backgroundColor ? UI.backgroundHide : UI.backgroundShow}
-              aria-pressed={!!doc.backgroundColor}
-              onClick={() => update((d) => withBackground(d, !d.backgroundColor))}
-            >
-              {doc.backgroundColor ? <Eye size={13} /> : <EyeOff size={13} />}
-            </button>
-            <input
-              type="color"
-              className="sketch-background-swatch"
-              title={UI.backgroundPick}
-              aria-label={UI.backgroundPick}
-              value={backgroundOf(doc)}
-              onChange={(e) => {
-                const colour = e.target.value
-                update((d) => withBackground(d, !!d.backgroundColor, colour))
-              }}
-            />
-            <span className="sketch-layer-name">{UI.background}</span>
-          </div>
-        </div>
       </div>
       {outlineFor && (outlineFor === 'new' || outlineLayer) && (
         <OutlineDialog
