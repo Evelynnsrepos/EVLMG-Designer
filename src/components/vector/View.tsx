@@ -37,6 +37,7 @@ import {
   PanelRightOpen,
   PenTool,
   PictureInPicture2,
+  Plus,
   Pipette,
   Redo2,
   Ruler as RulerIcon,
@@ -121,6 +122,7 @@ import { END_KINDS, endsOf, hasOpenLine, samplePath, strokeStyle, taperD, type D
 import { importSvg } from './svgImport'
 import { decompose, mul, syncRepeats, withCopies, type Repeat, type RepeatKind } from './repeat'
 import { combineNodes, expandGroups, eyedropperTool, gradientTool, lineTool, lookOf, pathNode, penTool, pencilTool, pointsTool, shapeBuilderTool, vectorSelectTool, withPaths, type PointPick, type Snapper } from './tools'
+import { boardsOf, copyForState, godotStyleBox, MAIN_BOARD, nextBoardSpot, onBoard, STATE_NAMES, type Board, type Slice } from './boards'
 import { alignPoints, cutAt, joinEnds, reversePaths, roundAll, roundCorner, smoothAll } from './pathEdit'
 import { ColourButton, CombineIcon, EndIcon, GradientEditor, MenuButton, NumBox, Ruler, Seg, ShapeIcon, Slider } from './ui'
 import { setSymbolLibrary, VECTOR_NODE_TYPES } from './nodeTypes'
@@ -241,9 +243,9 @@ function dataUrlBytes(url: string) {
 }
 
 /** A Vector drawing as a canvas with its longest side `size` px, drawn from its SVG. shortcut: text uses a fallback font (an SVG picture can't load app fonts), render on the canvas if icons with text look off. */
-async function svgCanvas(d: Pick<VectorDoc, 'artboard' | 'scene'>, size: number, symbols?: SymbolLib) {
+async function svgCanvas(d: Pick<VectorDoc, 'artboard' | 'scene'>, size: number, symbols?: SymbolLib, at?: { x: number; y: number }) {
   const img = new Image()
-  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(toSvg(d, symbols))}`
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(toSvg(d, symbols, at))}`
   await img.decode()
   const k = size / Math.max(d.artboard.width, d.artboard.height)
   const c = document.createElement('canvas')
@@ -251,6 +253,21 @@ async function svgCanvas(d: Pick<VectorDoc, 'artboard' | 'scene'>, size: number,
   c.height = Math.round(d.artboard.height * k)
   c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
   return c
+}
+
+/** The drawing stretched wide and tall with its stretch edges, to check the corners stay as they are. */
+function StretchPreview({ picture, slice, w, h }: { picture: string | null | undefined; slice: Slice; w: number; h: number }) {
+  if (!picture) return null
+  const k = Math.min(1, 64 / Math.max(w, h)) * 1.5
+  const edge = `${slice.top}px ${slice.right}px ${slice.bottom}px ${slice.left}px`
+  const style = (sw: number, sh: number): React.CSSProperties => ({ width: w * k * sw, height: h * k * sh, borderStyle: 'solid', borderWidth: `${slice.top * k}px ${slice.right * k}px ${slice.bottom * k}px ${slice.left * k}px`, borderImage: `url(${picture}) ${edge.replaceAll('px', '')} fill stretch`, boxSizing: 'border-box' })
+  return (
+    <div className="vec-stretch" aria-label="Stretched preview">
+      <div style={style(1, 1)} />
+      <div style={style(3, 1)} />
+      <div style={style(1.6, 2)} />
+    </div>
+  )
 }
 
 function StartScreen({ onPick }: { onPick(p: Preset): void }) {
@@ -644,10 +661,13 @@ export default function View({ documentId, active }: PanelProps) {
 
   // Open zoomed so the drawing fills the view (icons are small, so this zooms in up to 8×).
   const setViewport = canvas.setViewport
+  // With more drawings in the file, fitting shows all of them.
+  const spanW = Math.max(0, ...(d?.boards ?? []).map((b) => b.x)) + artW
+  const spanH = Math.max(0, ...(d?.boards ?? []).map((b) => b.y)) + artH
   const fitArt = useCallback(() => {
     const el = boxRef.current
-    if (el) setViewport(fitRect({ x: 0, y: 0, width: artW, height: artH }, { width: el.clientWidth, height: el.clientHeight }, 48, 8))
-  }, [artW, artH, setViewport])
+    if (el) setViewport(fitRect({ x: 0, y: 0, width: spanW, height: spanH }, { width: el.clientWidth, height: el.clientHeight }, 48, 8))
+  }, [spanW, spanH, setViewport])
   const started = !!d?.presetId
   useEffect(() => {
     if (!started) return
@@ -1336,12 +1356,15 @@ export default function View({ documentId, active }: PanelProps) {
       o,
     )
 
+  const boards = boardsOf(d, title)
+  /** File name of each drawing in the file: the first one is the file's name, the others add their own. */
+  const boardName = (b: Board) => (b.id === MAIN_BOARD ? safeFileName(title, 'Vector') : `${safeFileName(title, 'Vector')} ${safeFileName(b.name, 'drawing')}`)
   const savePng = async () => {
     const api = apiRef.current
     if (!api || !sizes.length) return
     const long = Math.max(d.artboard.width, d.artboard.height)
     const name = safeFileName(title, 'Vector')
-    const files = sizes.map((s) => [`${name}-${s}.png`, dataUrlBytes(api.exportPng({ area: { x: 0, y: 0, ...d.artboard }, padding: 0, pixelRatio: s / long, background: d.artboard.bgColor ?? 'transparent' }) ?? 'data:,')] as const)
+    const files = boards.flatMap((b) => sizes.map((s) => [`${boardName(b)}-${s}.png`, dataUrlBytes(api.exportPng({ area: { x: b.x, y: b.y, width: d.artboard.width, height: d.artboard.height }, padding: 0, pixelRatio: s / long, background: d.artboard.bgColor ?? 'transparent' }) ?? 'data:,')] as const))
     if (files.length === 1) await saveBinaryFile({ title: 'Save PNG', defaultName: files[0][0], bytes: files[0][1], filter: { name: 'PNG', extensions: ['png'] } })
     else await saveBinaryFile({ title: 'Save PNG sizes', defaultName: `${name} PNG.zip`, bytes: zipSync(Object.fromEntries(files)), filter: { name: 'ZIP', extensions: ['zip'] } })
   }
@@ -1359,13 +1382,22 @@ export default function View({ documentId, active }: PanelProps) {
     const size = sizes[0] ?? 64
     const icons: [string, HTMLCanvasElement][] = []
     const used = new Set<string>()
+    const slices = new Map<string, Slice>()
     for (const m of docs) {
       const v = m.id === documentId ? d : await readDocument<VectorDoc | null>(root, 'vector', m.id, () => null).catch(() => null)
       if (!v?.artboard) continue
-      let name = safeFileName(m.title, 'icon')
-      for (let i = 2; used.has(name); i++) name = `${safeFileName(m.title, 'icon')} ${i}`
-      used.add(name)
-      icons.push([name, await svgCanvas(v, size, lib.data)])
+      // Every drawing in the file is its own icon; a file with stretch edges gives style boxes.
+      for (const b of boardsOf(v, m.title)) {
+        const base = b.id === MAIN_BOARD ? m.title : `${m.title} ${b.name}`
+        let name = safeFileName(base, 'icon')
+        for (let i = 2; used.has(name); i++) name = `${safeFileName(base, 'icon')} ${i}`
+        used.add(name)
+        if (v.slice) {
+          const k = size / Math.max(v.artboard.width, v.artboard.height)
+          slices.set(name, { left: v.slice.left * k, top: v.slice.top * k, right: v.slice.right * k, bottom: v.slice.bottom * k })
+        }
+        icons.push([name, await svgCanvas(v, size, lib.data, b)])
+      }
     }
     const { cols, rows } = atlasGrid(icons.length)
     const cell = size
@@ -1378,13 +1410,43 @@ export default function View({ documentId, active }: PanelProps) {
       const x = (i % cols) * cell
       const y = Math.floor(i / cols) * cell
       g.drawImage(c, x, y)
-      files[`${name}.tres`] = new TextEncoder().encode(godotAtlasTexture('res://icons/icons.png', x, y, c.width, c.height))
+      const m = slices.get(name)
+      files[`${name}.tres`] = new TextEncoder().encode(m ? godotStyleBox('res://icons/icons.png', x, y, c.width, c.height, m) : godotAtlasTexture('res://icons/icons.png', x, y, c.width, c.height))
     })
     files['icons.png'] = await canvasBytes(sheet)
     await saveBinaryFile({ title: 'Export for Godot', defaultName: 'icons Godot.zip', bytes: zipSync(files), filter: { name: 'ZIP', extensions: ['zip'] } })
   }
 
-  const saveSvg = () => saveTextFile({ title: 'Save SVG', defaultName: `${safeFileName(title, 'Vector')}.svg`, text: toSvg(d, lib.data), filter: { name: 'SVG', extensions: ['svg'] } })
+  const saveSvg = () =>
+    boards.length > 1
+      ? saveBinaryFile({ title: 'Save SVG files', defaultName: `${safeFileName(title, 'Vector')} SVG.zip`, bytes: zipSync(Object.fromEntries(boards.map((b) => [`${boardName(b)}.svg`, new TextEncoder().encode(toSvg(d, lib.data, b))]))), filter: { name: 'ZIP', extensions: ['zip'] } })
+      : saveTextFile({ title: 'Save SVG', defaultName: `${safeFileName(title, 'Vector')}.svg`, text: toSvg(d, lib.data), filter: { name: 'SVG', extensions: ['svg'] } })
+
+  // ---------- more drawings in this file ----------
+
+  const addBoard = () => update((x) => ({ ...x, boards: [...(x.boards ?? []), { id: newId(), name: `Drawing ${(x.boards?.length ?? 0) + 2}`, ...nextBoardSpot(x) }] }))
+  const renameBoard = (id: string, name: string) => tweak((x) => ({ ...x, boards: x.boards?.map((b) => (b.id === id ? { ...b, name } : b)) }))
+  /** The drawing goes; what was drawn on it stays where it is. */
+  const removeBoard = (id: string) => update((x) => ({ ...x, boards: x.boards?.filter((b) => b.id !== id) }))
+  const hasStates = (d.boards ?? []).some((b) => b.mode)
+  /** Hover, pressed and disabled drawings with changed copies of the first drawing. */
+  const makeStates = () => {
+    const api = apiRef.current
+    const { width: w, height: h } = d.artboard
+    const items = d.scene.nodes.filter((n) => {
+      const b = api?.getWorldBounds(n.id)
+      return b && onBoard({ x: 0, y: 0 }, w, h, { x: b.x + b.width / 2, y: b.y + b.height / 2 })
+    })
+    update((x) => {
+      let next = x
+      for (const mode of ['hover', 'pressed', 'disabled'] as const) {
+        const b: Board = { id: newId(), name: STATE_NAMES[mode], mode, ...nextBoardSpot(next) }
+        next = { ...next, boards: [...(next.boards ?? []), b], scene: copyForState(next.scene, items, b, h) }
+      }
+      return next
+    })
+  }
+  const setSlice = (p: Partial<Slice> | null) => update((x) => ({ ...x, slice: p ? { ...(x.slice ?? { left: 0, top: 0, right: 0, bottom: 0 }), ...p } : undefined }))
 
   const setArt = (p: Partial<VectorDoc['artboard']>) => tweak((x) => ({ ...x, artboard: { ...x.artboard, ...p } }))
 
@@ -1398,6 +1460,25 @@ export default function View({ documentId, active }: PanelProps) {
     return (
       <>
         <div className="vec-artboard" style={{ width: d.artboard.width, height: d.artboard.height, boxShadow: `0 0 0 ${1.5 / s}px var(--accent)` }} />
+        {(d.boards ?? []).map((b) => (
+          <div key={b.id} className="vec-artboard" style={{ left: b.x, top: b.y, width: d.artboard.width, height: d.artboard.height, boxShadow: `0 0 0 ${1 / s}px var(--accent)` }}>
+            <span className="vec-board-name" style={{ fontSize: 12 / s, top: -18 / s }}>
+              {b.name}
+            </span>
+          </div>
+        ))}
+        {d.slice && (
+          <svg className="vec-overlay" aria-hidden>
+            {[
+              [d.slice.left, 0, d.slice.left, d.artboard.height],
+              [d.artboard.width - d.slice.right, 0, d.artboard.width - d.slice.right, d.artboard.height],
+              [0, d.slice.top, d.artboard.width, d.slice.top],
+              [0, d.artboard.height - d.slice.bottom, d.artboard.width, d.artboard.height - d.slice.bottom],
+            ].map(([x1, y1, x2, y2], i) => (
+              <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke="var(--accent)" strokeWidth={1 / s} strokeDasharray={`${4 / s} ${3 / s}`} />
+            ))}
+          </svg>
+        )}
         {gridShown && gs * s >= 4 && (
           <div
             className="vec-grid"
@@ -2344,6 +2425,40 @@ export default function View({ documentId, active }: PanelProps) {
               <ColourButton label={T.background} value={d.artboard.bgColor} allowNone onPick={(c) => setArt({ bgColor: c })} />
               <span className="vec-muted vec-small">None = see-through in the PNG</span>
             </div>
+            <h4>More drawings in this file</h4>
+            <p className="vec-muted vec-small">Same size, side by side on the canvas. Each one is saved as its own picture (an icon set, or a button's looks).</p>
+            {(d.boards ?? []).map((b) => (
+              <div key={b.id} className="vec-board-row">
+                <input className="input" aria-label="Name of the drawing" value={b.name} onChange={(e) => renameBoard(b.id, e.target.value)} />
+                <button className="vec-tool" title="Remove this drawing (what is drawn on it stays)" aria-label="Remove this drawing" onClick={() => removeBoard(b.id)}>
+                  <Trash2 size={15} />
+                </button>
+              </div>
+            ))}
+            <div className="vec-row vec-wrap">
+              <button className="btn" onClick={addBoard}>
+                <Plus size={14} /> Add a drawing
+              </button>
+              <button className="btn" disabled={hasStates} title="Adds Hover, Pressed and Disabled drawings with changed copies of this one: lighter, pressed down, greyed out. Change them as you like." onClick={makeStates}>
+                Button states
+              </button>
+            </div>
+            <h4>Stretch edges</h4>
+            <label className="vec-check">
+              <input type="checkbox" checked={!!d.slice} onChange={(e) => setSlice(e.target.checked ? { left: Math.round(d.artboard.width / 4), top: Math.round(d.artboard.height / 4), right: Math.round(d.artboard.width / 4), bottom: Math.round(d.artboard.height / 4) } : null)} />
+              <span title="9-slice: the corners keep their size and only the middle stretches, for panels, frames and buttons. The Godot export writes a style box.">Corners keep their size when it stretches (9-slice)</span>
+            </label>
+            {d.slice && (
+              <>
+                <div className="vec-row vec-wrap">
+                  <NumBox label="Left" value={d.slice.left} onSet={(left) => setSlice({ left: Math.max(0, left) })} />
+                  <NumBox label="Top" value={d.slice.top} onSet={(top) => setSlice({ top: Math.max(0, top) })} />
+                  <NumBox label="Right" value={d.slice.right} onSet={(right) => setSlice({ right: Math.max(0, right) })} />
+                  <NumBox label="Bottom" value={d.slice.bottom} onSet={(bottom) => setSlice({ bottom: Math.max(0, bottom) })} />
+                </div>
+                <StretchPreview picture={apiRef.current?.exportPng({ area: { x: 0, y: 0, ...d.artboard }, padding: 0, pixelRatio: 1, background: d.artboard.bgColor ?? 'transparent' })} slice={d.slice} w={d.artboard.width} h={d.artboard.height} />
+              </>
+            )}
             <div className="vec-row">
               <button className="btn" title="Bring in shapes from an SVG file as editable paths" onClick={() => (setDialog(null), fileRef.current?.click())}>
                 <FileUp size={14} /> Import SVG

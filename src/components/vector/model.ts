@@ -1,6 +1,7 @@
 import { newId } from '@/core/model'
 import { createScene, renderOrder, type NodeBase, type Scene, type TextNode } from '@/shared/canvas'
 import { nodeMatrix, pathD, type SubPath } from './paths'
+import type { Board, Slice } from './boards'
 import type { Repeat, Repeating } from './repeat'
 import { SHAPE_DEFAULTS, shapePath, type ShapeGeometry, type ShapeKind } from './shapes'
 import { strokeParts, strokeStyle, type StrokeLook } from './stroke'
@@ -154,6 +155,10 @@ export interface VectorDoc {
   guides?: GuideLine[]
   /** Mirror while drawing: everything drawn gets live copies around the drawing's middle. */
   symmetry?: Omit<Repeat, 'cx' | 'cy'>
+  /** More drawings in this file, the same size, to the right of the first one (icon sets, button states). */
+  boards?: Board[]
+  /** Stretch edges (9-slice) for panels and buttons. */
+  slice?: Slice
 }
 
 export interface GuideLine {
@@ -260,11 +265,12 @@ function transformOf(nd: NodeBase) {
 }
 
 /** The artboard as a standalone SVG file. Hidden layers and items are left out. */
-export function toSvg(d: Pick<VectorDoc, 'artboard' | 'scene'>, symbols?: SymbolLib): string {
+/** The drawing as SVG; `at` picks another drawing of the file (its top-left corner). */
+export function toSvg(d: Pick<VectorDoc, 'artboard' | 'scene'>, symbols?: SymbolLib, at = { x: 0, y: 0 }): string {
   const { width: w, height: h, bgColor } = d.artboard
   const defs: string[] = []
   const body: string[] = []
-  if (bgColor) body.push(`<rect width="${num(w)}" height="${num(h)}" fill="${esc(bgColor)}"/>`)
+  if (bgColor) body.push(`<rect${at.x || at.y ? ` x="${num(at.x)}" y="${num(at.y)}"` : ''} width="${num(w)}" height="${num(h)}" fill="${esc(bgColor)}"/>`)
   const byId = new Map(d.scene.nodes.map((n) => [n.id, n]))
   for (const { layer, nodes } of renderOrder(d.scene)) {
     if (layer.hidden) continue
@@ -273,7 +279,7 @@ export function toSvg(d: Pick<VectorDoc, 'artboard' | 'scene'>, symbols?: Symbol
       body.push(clipped(nd, nodeSvg(nd, transformOf(nd), defs, symbols, 0), defs, byId))
     }
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${num(w)}" height="${num(h)}" viewBox="0 0 ${num(w)} ${num(h)}">${defs.length ? `<defs>${defs.join('')}</defs>` : ''}${body.join('')}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${num(w)}" height="${num(h)}" viewBox="${num(at.x)} ${num(at.y)} ${num(w)} ${num(h)}">${defs.length ? `<defs>${defs.join('')}</defs>` : ''}${body.join('')}</svg>`
 }
 
 /** The frame a node was put inside, if it is still there and can be a frame. */
