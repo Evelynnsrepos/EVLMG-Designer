@@ -286,6 +286,8 @@ export interface CanvasTool<N extends NodeBase = NodeBase> {
   icon?: LucideIcon
   /** Single key, e.g. 'V'. Only works while the canvas panel is active. */
   shortcut?: string
+  /** Id in the app's shortcut list (Settings → Shortcuts) whose keys pick this tool instead of `shortcut`. */
+  keyId?: string
   cursor?: string
   /** Pressing the shortcut again returns to the first tool (TL-6). */
   toggle?: boolean

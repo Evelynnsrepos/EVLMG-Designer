@@ -20,7 +20,7 @@ import { Group, Layer as KonvaLayer, Rect, Stage, Transformer } from 'react-konv
 import { isPresenceActive, setPresence } from '@/core/collab'
 import { newId, type Id } from '@/core/model'
 import { panelKey, usePanelContext } from '@/core/state'
-import { boardShortcut, comboOf, isShortcut } from '@/core/shortcuts'
+import { boardShortcut, comboOf, isShortcut, keysOf } from '@/core/shortcuts'
 import { RemoteCursors } from './RemoteCursors'
 import { CanvasToolbar } from './CanvasToolbar'
 import { fitRect, screenToWorld, transformBounds, unionRects, zoomAt } from './geometry'
@@ -105,6 +105,10 @@ export interface CanvasEditorProps<N extends NodeBase> {
   canvas?: CanvasState
   /** Extra controls in the bottom toolbar. */
   toolbarExtra?: ReactNode
+  /** Changes the box while resizing with the handles (Konva boundBoxFunc, screen space), e.g. for snapping. */
+  resizeBox?: (oldBox: { x: number; y: number; width: number; height: number; rotation: number }, newBox: { x: number; y: number; width: number; height: number; rotation: number }) => { x: number; y: number; width: number; height: number; rotation: number }
+  /** Angles (degrees) turning with the handle sticks to. */
+  rotationSnaps?: number[]
   showToolbar?: boolean
   /** Dotted background grid (default true). */
   grid?: boolean
@@ -661,7 +665,8 @@ export function CanvasEditor<N extends NodeBase>(props: CanvasEditorProps<N>) {
     if (key === '0') return handled(), zoomReset()
     if (key === '!' || (key === '1' && e.shiftKey)) return handled(), api.fitToContent()
     if (key.length === 1) {
-      const t = tools.find((x) => boardShortcut(x.id, x.shortcut) === comboOf(e))
+      const combo = comboOf(e)
+      const t = tools.find((x) => (x.keyId ? keysOf(x.keyId).includes(combo ?? '') : boardShortcut(x.id, x.shortcut) === combo))
       if (!t) return
       api.setTool(t.id === toolId && t.toggle ? tools[0].id : t.id)
       handled()
@@ -875,6 +880,9 @@ export function CanvasEditor<N extends NodeBase>(props: CanvasEditorProps<N>) {
               rotateAnchorOffset={24}
               ignoreStroke
               flipEnabled={false}
+              boundBoxFunc={props.resizeBox}
+              rotationSnaps={props.rotationSnaps}
+              rotationSnapTolerance={4}
               onTransformEnd={onTransformEnd}
             />
           </KonvaLayer>
