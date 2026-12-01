@@ -157,19 +157,22 @@ Grab the file for your system from the
 |---|---|
 | 🪟 Windows | `*_x64-setup.exe` |
 | 🍎 macOS (Apple Silicon and Intel) | `*_universal.dmg` (read [Mac](#mac) below first) |
-| 🐧 Linux, **recommended** | The **Tauri alpha** file, `*Alpha*.AppImage` (see below) |
+| 🐧 Linux, **recommended** | The **Tauri 3** files of the newest test build: `*Alpha*.AppImage`, `*Alpha*.deb` or `*Alpha*.flatpak` (see below) |
 | 🐧 Linux | `*.AppImage` (any distro), `*.deb`, or `*.flatpak` (any distro with Flatpak, NixOS too) |
 
 > [!NOTE]
 > EVLMG Designer used to be called *Evelopment Games Designer*. Installers, download files and the installed app still carry
 > that name for now, so updates find your existing install and your projects stay where they are.
 
-**Tauri alpha (Linux):** the same app on Tauri 3 with its own built-in Chromium instead of the system's web view.
-Drawing, QuickSelect and the glass look run smoother and without the Linux graphics glitches. Tauri 3 is still an
-alpha, so it may be unstable, but it runs better in our testing. It runs next to the normal version as
-"Eve.Lopment Games Designer (Tauri alpha)", keeps its own settings and opens the same project folders.
-The download is bigger because Chromium comes with it. It needs GTK 4 (every current distro has it); on NixOS
-start it with `appimage-run`. A Flatpak of the alpha comes later.
+**Tauri 3 (test builds):** the same app on Tauri 3 with its own built-in Chromium instead of the system's web view.
+It comes for every system and replaces the current version in a later stable release. Find it on the
+[Releases page](https://github.com/Evelynnsrepos/EVLMG-Designer/releases) under the newest "(in testing, Tauri 3)"
+version: files with **Alpha** in the name (Windows `*Alpha*-setup.exe`, Mac `*Alpha*_aarch64.dmg` for Apple Silicon or
+`*Alpha*_x64.dmg` for Intel, Linux AppImage, .deb or Flatpak). On Linux, drawing, QuickSelect and the glass look run
+smoother and without the graphics glitches. Tauri 3 is still an alpha, so it may be unstable, but it runs better in
+our testing. It installs next to the normal version as "Eve.Lopment Games Designer (Tauri alpha)", keeps its own
+settings and opens the same project folders. The download is bigger because Chromium comes with it. On Linux it
+needs GTK 4 (every current distro has it); on NixOS use the Flatpak or start the AppImage with `appimage-run`.
 
 **Updates:** from version 0.35 on, the start screen tells you when a new version is out. On Windows, macOS and the AppImage one click installs it; the Flatpak updates through your Software app or `flatpak update`. Settings > General > Updates turns the check off.
 
