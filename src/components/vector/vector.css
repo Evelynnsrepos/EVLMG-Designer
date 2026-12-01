@@ -787,9 +787,29 @@
   flex-direction: column;
   gap: 12px;
   min-width: min(440px, 86vw);
+  max-height: 80vh;
+  overflow-y: auto;
 }
-.vec-dialog h3 {
+.vec-dialog h3,
+.vec-dialog h4 {
   margin: 0;
+}
+.vec-dialog h4 {
+  margin-top: 4px;
+}
+.vec-board-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.vec-board-row .input {
+  flex: 1;
+  min-width: 0;
+}
+.vec-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .vec-dialog p {
   margin: 0;
@@ -923,4 +943,24 @@
   font-size: 13px;
   transform: translateX(-50%);
   box-shadow: var(--shadow);
+}
+
+.vec-board-name {
+  position: absolute;
+  left: 0;
+  white-space: nowrap;
+  color: var(--text-muted);
+  line-height: 1;
+}
+
+.vec-stretch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px;
+  margin: 6px 0;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
 }
