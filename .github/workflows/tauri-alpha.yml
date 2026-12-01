@@ -61,7 +61,7 @@ jobs:
             cef="$LOCALAPPDATA/tauri-cef/154.0.34/cef_windows_x86_64"
             for f in libEGL.dll libGLESv2.dll; do [ -f "$cef/$f" ] || : > "$cef/$f"; done
           fi
-          npx -y @tauri-apps/cli@3.0.0-alpha.6 bundle --bundles ${{ matrix.bundles }} --ignore-version-mismatches
+          npx -y @tauri-apps/cli@3.0.0-alpha.6 bundle --bundles ${{ matrix.bundles }}
       - name: Collect
         run: |
           mkdir alpha-files

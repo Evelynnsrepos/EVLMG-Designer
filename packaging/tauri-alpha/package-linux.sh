@@ -20,7 +20,8 @@ rm -rf "$root"
 mkdir -p "$lib" "$root/usr/bin" "$root/usr/share/applications" "$root/usr/share/icons/hicolor/128x128/apps"
 cp "$rel/egd-alpha" "$lib/"
 # The CEF files cargo downloaded (the Tauri CLI would copy them next to the binary; plain cargo doesn't).
-cef=${CEF_PATH:-$(ls -d "$rel"/build/cef-dll-sys-*/out/cef_linux_x86_64 | head -1)}
+cef=${CEF_PATH:-$(ls -d "${XDG_CACHE_HOME:-$HOME/.cache}"/tauri-cef/*/cef_linux_x86_64 "$rel"/build/cef-dll-sys-*/out/cef_linux_x86_64 2>/dev/null | head -1)}
+[ -f "$cef/libcef.so" ] || { echo "No CEF download found (set CEF_PATH)"; exit 1; }
 for f in libcef.so icudtl.dat v8_context_snapshot.bin chrome_100_percent.pak chrome_200_percent.pak resources.pak \
   libvk_swiftshader.so vk_swiftshader_icd.json libvulkan.so.1; do cp "$cef/$f" "$lib/"; done
 cp -r "$cef/locales" "$lib/"
