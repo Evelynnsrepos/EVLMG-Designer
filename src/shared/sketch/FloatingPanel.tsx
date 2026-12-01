@@ -68,20 +68,30 @@ export function FloatingPanel(p: { title: string; at: Spot; onMove(s: Spot): voi
     const z = zoomOf(e.currentTarget)
     const sx = e.clientX / z - at.x
     const sy = e.clientY / z - at.y
+    // While dragging, only the panel itself moves: telling the tool on every move re-rendered it (Draw even redrew
+    // its whole canvas each time). The tool hears the new spot once, on release.
+    let last: Spot | null = null
     const move = (ev: PointerEvent) => {
       let { x, y } = onScreen({ x: ev.clientX / z - sx, y: ev.clientY / z - sy }, width, z)
       // Snap to the window edges.
       if (x < SNAP) x = 0
       if (y < SNAP) y = 0
       if (window.innerWidth / z - (x + width) < SNAP) x = window.innerWidth / z - width
-      p.onMove(onScreen({ x, y }, width, z))
+      last = onScreen({ x, y }, width, z)
+      if (ref.current) {
+        ref.current.style.left = `${last.x}px`
+        ref.current.style.top = `${last.y}px`
+      }
     }
     const up = () => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+      if (last) p.onMove(last)
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
   }
   return (
     <div ref={ref} className="fp" style={{ left: at.x, top: at.y, width }} onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
