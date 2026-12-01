@@ -43,14 +43,15 @@ export class TauriFs implements FileSystem {
   exists(path: string) {
     return fs.exists(path)
   }
-  readText(path: string) {
-    return fs.readTextFile(path)
+  // As bytes: Tauri 3 has no text-file commands any more (Tauri + Chromium test, plans/electron-move-plan.md).
+  async readText(path: string) {
+    return new TextDecoder().decode(await fs.readFile(path))
   }
   async writeTextAtomic(path: string, text: string) {
     await fs.mkdir(await dirname(path), { recursive: true })
     // A unique name per write: two saves of the same file at once must not share (and steal) one temp file.
     const tmp = `${path}.${Math.random().toString(36).slice(2, 10)}.tmp`
-    await fs.writeTextFile(tmp, text)
+    await fs.writeFile(tmp, new TextEncoder().encode(text))
     await fs.rename(tmp, path)
   }
   readBinary(path: string) {
