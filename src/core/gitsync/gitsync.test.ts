@@ -12,7 +12,8 @@ import { autoTurnOn, cloneProject, commitAll, projectGitState, pullLatest, pushL
 import { repoNameFor, setCredentialAsker, setGitHubFetch } from './github'
 
 // Starting git is slow on Windows runners; a few runs per test easily pass the 5 s default.
-vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 })
+// Slow CI runners (Windows) run this next to the GPU page tests.
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 })
 
 /** Real disk and a real git, so the tests check what git actually does. No network: the "server" is a local bare repo. */
 let hasGit = true
