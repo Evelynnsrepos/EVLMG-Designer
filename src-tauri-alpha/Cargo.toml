@@ -1,0 +1,50 @@
+[package]
+name = "egd-alpha"
+version = "0.36.0-2"
+description = "Eve.Lopment Games Designer on Tauri 3 with a bundled Chromium (alpha, Linux)"
+edition = "2021"
+
+# The "Tauri alpha" Linux build: the same app and Rust modules as src-tauri/ (built by path, like the mobile app),
+# on Tauri 3 with Chromium (CEF) instead of the system web view. See plans/electron-move-plan.md.
+
+[lib]
+name = "egd_alpha_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = "=3.0.0-alpha.4"
+
+[dependencies]
+serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+log = "0.4"
+tauri = { version = "=3.0.0-alpha.6", features = ["protocol-asset"] }
+tauri-runtime-cef = "=3.0.0-alpha.7"
+tauri-plugin-log = "=3.0.0-alpha.3"
+tauri-plugin-fs = "=3.0.0-alpha.3"
+# GTK 3 dialogs crash next to CEF's GTK 4: Open/Save go through the system portal.
+tauri-plugin-dialog = { version = "=3.0.0-alpha.4", default-features = false, features = ["xdg-portal"] }
+tauri-plugin-opener = "=3.0.0-alpha.3"
+tauri-plugin-updater = "=3.0.0-alpha.3"
+tauri-plugin-persisted-scope = "=3.0.0-alpha.3"
+spellbook = "0.4"
+ureq = { version = "3", features = ["json"] }
+anyhow = "1.0.104"
+iroh = "1.3.0"
+tokio = { version = "1", features = ["sync", "macros", "rt-multi-thread", "io-util", "time"] }
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "__rustls-tls"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rustls-platform-verifier = "0.7"
+sha2 = "0.10"
+futures-util = "0.3"
+texpaint = { path = "../src-tauri/texpaint" }
+
+[profile.dev.package.texpaint]
+opt-level = 3
+
+[profile.dev.package.glam]
+opt-level = 3
+
+[features]
+# Load the built page (../dist) instead of the dev server; the Tauri CLI sets it for its builds.
+custom-protocol = ["tauri/custom-protocol"]
