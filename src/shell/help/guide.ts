@@ -326,6 +326,7 @@ export const BASICS: Record<string, GuideTopic> = {
       'When a new version is out, the start screen shows a small card with what is new. Click Update, keep working while it downloads, then click Restart now. Later hides the card until the app starts again, and Skip this version hides it for that version.',
       'Updates are signed: the app only installs a file that came from the official release. If the check fails, nothing is installed and nothing changes.',
       'The Flatpak and the .deb are updated by your system: the card tells you a new version is out, and your Software app (GNOME Software or Discover) or flatpak update installs it.',
+      'Tauri alpha (Linux): this build has its own built-in Chromium and its own update file, so it only tells you about new alpha builds. Download them from the release page.',
     ],
     tips: [
       'Settings > General > Updates turns the check off, checks right now, and shows your version.',

@@ -12,7 +12,8 @@ const UI = {
   report: 'Report on GitHub',
   close: 'Close (it comes back next start)',
 }
-const isLinux = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)
+// WebKitGTK only: the Tauri alpha build (Chromium) has no graphics modes.
+const isLinux = /Linux/.test(navigator.userAgent) && !/Android|Chrome\//.test(navigator.userAgent)
 
 /** Diagnostic text for the issue: only what the web engine says about the graphics card, nothing about projects. */
 export function gpuIssueUrl(renderer: string, webgl2: boolean, version: string, mode: string): string {

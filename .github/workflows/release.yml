@@ -105,6 +105,14 @@ jobs:
           updaterJsonPreferNsis: true
           args: ${{ matrix.args }}${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' && ' --config src-tauri/tauri.updater.conf.json' || '' }}
 
+  # "Tauri alpha": the same app on Tauri 3 with its own Chromium (src-tauri-alpha), for every system.
+  tauri-alpha:
+    needs: build
+    uses: ./.github/workflows/tauri-alpha.yml
+    with:
+      release: true
+    secrets: inherit
+
   # The .flatpak for Linux (NixOS and every other distro with Flatpak), built from the .deb above.
   flatpak:
     needs: build

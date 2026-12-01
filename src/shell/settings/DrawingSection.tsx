@@ -20,7 +20,8 @@ const T = {
   restart: 'Restart the app to use it.',
 }
 
-const isLinux = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)
+// WebKitGTK only: the Tauri alpha build (Chromium) has no graphics modes.
+const isLinux = /Linux/.test(navigator.userAgent) && !/Android|Chrome\//.test(navigator.userAgent)
 
 /** 0.24: Settings, General: which graphics card draws, a drawing speed test and (Linux) the graphics mode. */
 export function DrawingSection() {
