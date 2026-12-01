@@ -53,7 +53,15 @@ jobs:
         if: runner.os != 'Linux'
         working-directory: src-tauri-alpha
         # The JS packages are still Tauri 2 (they work with Tauri 3), so the CLI's version check is skipped.
-        run: npx -y @tauri-apps/cli@3.0.0-alpha.6 build --bundles ${{ matrix.bundles }} --ignore-version-mismatches
+        run: |
+          npx -y @tauri-apps/cli@3.0.0-alpha.6 build --no-bundle --ignore-version-mismatches
+          # shortcut: the alpha bundler still copies ANGLE's libEGL/libGLESv2, which CEF 154 builds into libcef and no
+          # longer ships; empty stand-ins let it finish. Drop this once tauri-bundler knows CEF 154+.
+          if [ "$RUNNER_OS" = Windows ]; then
+            cef="$LOCALAPPDATA/tauri-cef/154.0.34/cef_windows_x86_64"
+            for f in libEGL.dll libGLESv2.dll; do [ -f "$cef/$f" ] || : > "$cef/$f"; done
+          fi
+          npx -y @tauri-apps/cli@3.0.0-alpha.6 bundle --bundles ${{ matrix.bundles }} --ignore-version-mismatches
       - name: Collect
         run: |
           mkdir alpha-files
