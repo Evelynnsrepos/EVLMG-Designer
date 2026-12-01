@@ -12,7 +12,7 @@ import { ToolRingEditor } from '../hotwheel/HotwheelSettings'
 
 /** Tools drawn on a board (CanvasEditor): they share the board keys. */
 export const BOARD_TOOLS = new Set<ComponentType>(['moodboard', 'design-language', 'brainstorm', 'map', 'story-writer', 'timeline', 'ui-flow'])
-const OWN_GROUP: Partial<Record<ComponentType, string>> = { 'level-layout': 'Level Layout', 'pixel-art': 'Pixel Art' }
+const OWN_GROUP: Partial<Record<ComponentType, string>> = { 'level-layout': 'Level Layout', 'pixel-art': 'Pixel Art', vector: 'Vector' }
 
 export interface KeyRow {
   label: string
