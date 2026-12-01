@@ -38,7 +38,8 @@ function initialGlass(): Glass {
     return defaultGlass({
       reduceTransparency: matchMedia('(prefers-reduced-transparency: reduce)').matches,
       softwareGpu: gpuInfo().software,
-      linux: /Linux/.test(ua) && !/Android/.test(ua),
+      // WebKitGTK only: the Chromium test shell blurs fine.
+      linux: /Linux/.test(ua) && !/Android|Chrome\//.test(ua),
     })
   } catch {
     return 'off' // no browser around (tests)
