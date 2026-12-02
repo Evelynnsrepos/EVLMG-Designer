@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useDialogs } from './dialogs'
 import './ui.css'
@@ -22,6 +22,41 @@ export function Modal({ children, onClose }: { children: ReactNode; onClose: () 
       <div className="modal" role="dialog" aria-modal="true">
         {children}
       </div>
+    </div>,
+    document.body,
+  )
+}
+
+/** Where a menu of size w x h goes for a button at `a`: right-aligned under it, above it when there is more room there, kept inside the window and scrolling when taller. */
+export function placeMenu(a: { top: number; bottom: number; right: number }, w: number, h: number, vw: number, vh: number): CSSProperties {
+  const below = vh - a.bottom - 12
+  const above = a.top - 12
+  const left = Math.max(8, Math.min(a.right - w, vw - w - 8))
+  return h > below && above > below
+    ? { position: 'fixed', left, bottom: vh - a.top + 4, maxHeight: above, overflowY: 'auto' }
+    : { position: 'fixed', left, top: a.bottom + 4, maxHeight: below, overflowY: 'auto' }
+}
+
+/** A dropdown menu for a button, on <body> so a scrolling or clipped parent can't cut it off. Closes when the page scrolls or the window resizes. */
+export function PopMenu({ anchor, className = '', onClose, children }: { anchor: HTMLElement | null; className?: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [style, setStyle] = useState<CSSProperties>({ position: 'fixed', visibility: 'hidden' })
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (anchor && el) setStyle(placeMenu(anchor.getBoundingClientRect(), el.offsetWidth, el.scrollHeight, window.innerWidth, window.innerHeight))
+  }, [anchor])
+  useEffect(() => {
+    const onScroll = (e: Event) => !ref.current?.contains(e.target as Node) && onClose()
+    window.addEventListener('scroll', onScroll, true)
+    window.addEventListener('resize', onClose)
+    return () => {
+      window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', onClose)
+    }
+  }, [onClose])
+  return createPortal(
+    <div ref={ref} className={`menu ${className}`} style={style} onMouseLeave={onClose}>
+      {children}
     </div>,
     document.body,
   )
