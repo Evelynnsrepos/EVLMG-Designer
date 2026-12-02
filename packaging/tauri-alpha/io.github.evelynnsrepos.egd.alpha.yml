@@ -10,7 +10,8 @@ command: egd-alpha
 separate-locales: false
 finish-args:
   - --socket=wayland
-  - --socket=fallback-x11
+  # Chromium (CEF) runs on X11 (XWayland on Wayland desktops); fallback-x11 would hide X11 there.
+  - --socket=x11
   - --share=ipc
   - --device=dri
   - --share=network
@@ -32,7 +33,7 @@ modules:
       - cp -a usr/lib/egd-alpha /app/lib/egd-alpha
       # The setuid helper does nothing in Flatpak; zypak takes its place.
       - rm -f /app/lib/egd-alpha/chrome-sandbox
-      - printf '#!/bin/sh\nexec zypak-wrapper /app/lib/egd-alpha/egd-alpha "$@"\n' > egd-alpha && install -Dm755 egd-alpha /app/bin/egd-alpha
+      - printf '#!/bin/sh\n# zypak cannot start CEF helpers through its zygote spawn strategy\nexport ZYPAK_ZYGOTE_STRATEGY_SPAWN=0\nexec zypak-wrapper /app/lib/egd-alpha/egd-alpha "$@"\n' > egd-alpha && install -Dm755 egd-alpha /app/bin/egd-alpha
       - install -Dm755 git-host.sh /app/bin/git
       - install -Dm644 usr/share/applications/io.github.evelynnsrepos.egd.alpha.desktop /app/share/applications/io.github.evelynnsrepos.egd.alpha.desktop
       - install -Dm644 usr/share/icons/hicolor/128x128/apps/io.github.evelynnsrepos.egd.alpha.png /app/share/icons/hicolor/128x128/apps/io.github.evelynnsrepos.egd.alpha.png

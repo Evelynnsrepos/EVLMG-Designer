@@ -130,7 +130,10 @@ jobs:
           f=$(ls out/*.flatpak); name=$(basename "$f")
           v=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' package.json | head -1)
           api=https://api.github.com/repos/${{ github.repository }}
-          id=$(curl -fsSL -H "Authorization: Bearer $TOKEN" "$api/releases/tags/v$v" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+          curl -fsSL -H "Authorization: Bearer $TOKEN" "$api/releases/tags/v$v" > release.json
+          id=$(python3 -c "import json; print(json.load(open('release.json'))['id'])")
+          old=$(python3 -c "import json; print(next((a['id'] for a in json.load(open('release.json'))['assets'] if a['name'] == '$name'), ''))")
+          if [ -n "$old" ]; then curl -fsS -X DELETE -H "Authorization: Bearer $TOKEN" "$api/releases/assets/$old"; fi
           curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/octet-stream" --data-binary @"$f" \
             "https://uploads.github.com/repos/${{ github.repository }}/releases/$id/assets?name=$name" > /dev/null
 
