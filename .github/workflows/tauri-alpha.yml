@@ -3,6 +3,11 @@
 name: Tauri alpha
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: 'Replace the files on the release of the version in package.json (in-place fix)'
+        type: boolean
+        default: false
   push:
     branches: ['feat/tauri-alpha*']
   workflow_call:
