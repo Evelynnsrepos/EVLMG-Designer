@@ -2,6 +2,7 @@ import { balanceLut, curvesLut, gradientLut, hsbAdjust, luma, type Balance, type
 import type { AdjustValues, FilterId } from './filters'
 import { fieldAt } from './liquify'
 import { renderAscii } from '../ascii'
+import { insideOnly, lockAlpha } from './edges'
 
 /**
  * CPU versions of the Adjustments and Liquify (Sketch Pro), for machines
@@ -177,11 +178,30 @@ export function valueAlpha(c: RGB, a: number, k: RGB, amount: number, reach = 0,
 }
 
 /** An adjustment of `img` on the CPU. */
-export function runCpu(id: FilterId, a: AdjustValues, img: ImageData): ImageData {
-  if (id === 'ascii') return renderAscii(img, a)
+/** Options for runCpu: the selection's weights (blurs read only inside it) and alpha lock. */
+export interface CpuEdges {
+  mask?: Float32Array | null
+  alphaLock?: boolean
+}
+
+export function runCpu(id: FilterId, a: AdjustValues, img: ImageData, edges: CpuEdges = {}): ImageData {
   const { width: w, height: h } = img
-  const v = a.v
+  const { mask, alphaLock } = edges
+  if (id === 'ascii') {
+    const art = renderAscii(img, a)
+    return alphaLock ? toImage(lockAlpha(toPx(img), toPx(art)), w, h) : art
+  }
   const p = toPx(img)
+  const blur = (q: Px, sigma: number) => (mask ? insideOnly(q, mask, (x) => gauss(x, w, h, sigma)) : gauss(q, w, h, sigma))
+  // Motion and perspective blur sample along a line, so the whole filter runs inside the selection.
+  let out = mask && (id === 'motion' || id === 'perspective') ? insideOnly(p, mask, (q) => filterPx(id, a, q, w, h, blur)) : filterPx(id, a, p, w, h, blur)
+  if (alphaLock) out = lockAlpha(p, out)
+  return toImage(out, w, h)
+}
+
+/** One adjustment on premultiplied pixels; `blur` is the Gaussian blur to use (selection-aware). */
+function filterPx(id: FilterId, a: AdjustValues, p: Px, w: number, h: number, blur: (q: Px, sigma: number) => Px): Px {
+  const v = a.v
   let out: Px = new Float32Array(p.length)
   const s = [0, 0, 0, 0]
   const s2 = [0, 0, 0, 0]
@@ -207,7 +227,7 @@ export function runCpu(id: FilterId, a: AdjustValues, img: ImageData): ImageData
       break
     }
     case 'gaussian':
-      out = gauss(p, w, h, v.radius / 2)
+      out = blur(p, v.radius / 2)
       break
     case 'motion': {
       const r = (v.angle * Math.PI) / 180
@@ -257,7 +277,7 @@ export function runCpu(id: FilterId, a: AdjustValues, img: ImageData): ImageData
       })
       break
     case 'sharpen': {
-      const b = gauss(p, w, h, 1.5)
+      const b = blur(p, 1.5)
       for (let i = 0; i < p.length; i += 4) {
         const al = p[i + 3]
         for (let c = 0; c < 3; c++) out[i + c] = Math.min(al, Math.max(0, p[i + c] + (p[i + c] - b[i + c]) * v.amount))
@@ -362,11 +382,11 @@ export function runCpu(id: FilterId, a: AdjustValues, img: ImageData): ImageData
       break
     }
   }
-  return toImage(out, w, h)
+  return out
 }
 
 /** Liquify on the CPU: like the WARP shader. */
-export function warpCpu(img: ImageData, field: Float32Array, fw: number, fh: number, cell: number, amount: number): ImageData {
+export function warpCpu(img: ImageData, field: Float32Array, fw: number, fh: number, cell: number, amount: number, alphaLock = false): ImageData {
   const { width: w, height: h } = img
   const p = toPx(img)
   const out = new Float32Array(p.length)
@@ -380,5 +400,5 @@ export function warpCpu(img: ImageData, field: Float32Array, fw: number, fh: num
     sample(p, w, h, qx, qy, s)
     out.set(s, i)
   })
-  return toImage(out, w, h)
+  return toImage(alphaLock ? lockAlpha(p, out) : out, w, h)
 }

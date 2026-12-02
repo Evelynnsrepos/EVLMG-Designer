@@ -1862,11 +1862,12 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
           )}
           {adjust && view && activeLayer && activeLayer.kind !== 'group' && (
             <AdjustStudio
-              key={`${adjust.kind}:${adjust.kind === 'filter' ? adjust.id : ''}:${activeLayer.id}`}
+              key={`${adjust.kind}:${adjust.kind === 'filter' ? adjust.id : ''}:${activeLayer.id}:${activeLayer.alphaLock}`}
               mode={adjust}
               // oxlint-disable-next-line react/refs -- the engine is a mutable drawing surface
               engine={engine}
               layerId={activeLayer.id}
+              alphaLock={activeLayer.alphaLock}
               brush={brush}
               view={view}
               toDoc={toDoc}

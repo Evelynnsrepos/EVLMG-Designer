@@ -278,3 +278,30 @@ void main() {
   vec2 q = (p + d * amount) / size;
   o = q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0 ? vec4(0.0) : texture(src, q);
 }`
+
+/** Selection edges and alpha lock (see edges.ts for the CPU versions). */
+
+/** The picture times the selection mask's alpha. */
+export const MUL = `${HEAD}
+uniform sampler2D m;
+void main() { o = texture(src, uv) * texture(m, uv).a; }`
+
+/** A blur of (picture × mask) divided by the same blur of the mask: only selected pixels count. */
+export const NORM = `${HEAD}
+uniform sampler2D m, orig;
+void main() {
+  float k = texture(m, uv).a;
+  if (k < 0.002) { o = texture(orig, uv); return; }
+  vec4 c = texture(src, uv) / k;
+  c.a = min(c.a, 1.0);
+  o = vec4(min(c.rgb, vec3(c.a)), c.a);
+}`
+
+/** Alpha lock: keep the original opacity, take the result's colour (or keep the original where it has none). */
+export const LOCK = `${HEAD}
+uniform sampler2D orig;
+void main() {
+  vec4 d = texture(orig, uv);
+  vec4 c = texture(src, uv);
+  o = c.a > 0.002 ? vec4(min(c.rgb / c.a, vec3(1.0)) * d.a, d.a) : d;
+}`

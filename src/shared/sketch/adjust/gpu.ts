@@ -30,6 +30,10 @@ export class AdjustGl {
   private targets: Target[]
   private w: number
   private h: number
+  /** The selection mask (alpha = how selected); target 3 then holds the picture × mask. */
+  private mask: WebGLTexture | null = null
+  /** Keep every pixel's opacity: the result only changes colours. */
+  alphaLock = false
 
   static create(width: number, height: number): AdjustGl | null {
     if (!glAllowed.value || typeof document === 'undefined') return null
@@ -59,14 +63,22 @@ export class AdjustGl {
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
     this.source = this.texture(gl.LINEAR)
     this.lut = this.texture(gl.NEAREST)
-    this.targets = [0, 1, 2].map(() => {
+    this.targets = []
+    this.target(2)
+  }
+
+  /** Render target `i`, made on first use (3 to 5 only exist with a selection or alpha lock). */
+  private target(i: number): Target {
+    const gl = this.gl
+    while (this.targets.length <= i) {
       const tex = this.texture(gl.LINEAR)
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, this.w, this.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
       const fb = gl.createFramebuffer()!
       gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0)
-      return { tex, fb }
-    })
+      this.targets.push({ tex, fb })
+    }
+    return this.targets[i]
   }
 
   private texture(filter: number) {
@@ -111,6 +123,43 @@ export class AdjustGl {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img)
   }
 
+  /** The selection (a mask canvas the layer's size), or null. Call after setSource. */
+  setMask(img: TexImageSource | null) {
+    const gl = this.gl
+    if (!img) {
+      this.mask = null
+      return
+    }
+    this.mask ??= this.texture(gl.LINEAR)
+    gl.bindTexture(gl.TEXTURE_2D, this.mask)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img)
+    this.pass(S.MUL, this.source, 3, {}, { m: this.mask })
+  }
+
+  /**
+   * Run a sampling filter `f(input, target)` into target `out`. With a selection it
+   * reads only pixels inside it: f(picture × mask) / f(mask), so no white or
+   * see-through pixels are pulled in across the selection's edge.
+   */
+  private inside(out: number, f: (input: WebGLTexture, to: number) => void) {
+    if (!this.mask) return f(this.source, out)
+    f(this.target(3).tex, 5)
+    f(this.mask, 4)
+    this.pass(S.NORM, this.targets[5].tex, out, {}, { m: this.targets[4].tex, orig: this.source })
+  }
+
+  /** Show target 0 on the canvas, with alpha lock applied. */
+  private present() {
+    let r = this.targets[0].tex
+    if (this.alphaLock) {
+      this.pass(S.LOCK, r, 5, {}, { orig: this.source })
+      r = this.targets[5].tex
+    }
+    this.pass(S.PRESENT, r, null)
+  }
+
   /**
    * One shader pass from `input` (plus extra textures on units 1, 2) into target `out`
    * (null = the visible canvas through the upright copy).
@@ -119,7 +168,7 @@ export class AdjustGl {
     const gl = this.gl
     const p = this.program(frag)
     gl.useProgram(p)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, out === null ? null : this.targets[out].fb)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, out === null ? null : this.target(out).fb)
     gl.viewport(0, 0, this.w, this.h)
     gl.disable(gl.BLEND)
     gl.activeTexture(gl.TEXTURE0)
@@ -182,21 +231,21 @@ export class AdjustGl {
         this.pass(S.VALUE_ALPHA, src, 0, valueAlphaUniforms(a))
         break
       case 'gaussian':
-        this.blur(src, 0, v.radius / 2)
+        this.inside(0, (i, t) => this.blur(i, t, v.radius / 2))
         break
       case 'motion': {
         const r = (v.angle * Math.PI) / 180
-        this.pass(S.MOTION, src, 0, { dir: [Math.cos(r), Math.sin(r)], len: v.length })
+        this.inside(0, (i, t) => this.pass(S.MOTION, i, t, { dir: [Math.cos(r), Math.sin(r)], len: v.length }))
         break
       }
       case 'perspective':
-        this.pass(S.ZOOM, src, 0, { center: [a.center.x, a.center.y], amount: v.amount })
+        this.inside(0, (i, t) => this.pass(S.ZOOM, i, t, { center: [a.center.x, a.center.y], amount: v.amount }))
         break
       case 'noise':
         this.pass(S.NOISE, src, 0, { amount: v.amount, scale: v.scale, octaves: v.octaves, kind: v.kind, seed: a.seed })
         break
       case 'sharpen':
-        this.blur(src, 1, 1.5)
+        this.inside(1, (i, t) => this.blur(i, t, 1.5))
         this.pass(S.SHARPEN, src, 0, { amount: v.amount }, { blur: T[1].tex })
         break
       case 'bloom':
@@ -214,7 +263,7 @@ export class AdjustGl {
         this.pass(S.CHROMA, src, 0, { mode: v.mode, amount: v.amount, angle: (v.angle * Math.PI) / 180, center: [a.center.x, a.center.y] })
         break
     }
-    this.pass(S.PRESENT, T[0].tex, null)
+    this.present()
     return this.canvas
   }
 
@@ -226,7 +275,7 @@ export class AdjustGl {
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, fw, fh, 0, gl.RG, gl.FLOAT, field)
     this.pass(S.WARP, this.source, 0, { cellSize: cell, amount }, { field: this.field })
-    this.pass(S.PRESENT, this.targets[0].tex, null)
+    this.present()
     return this.canvas
   }
 

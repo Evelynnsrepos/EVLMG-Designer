@@ -2,6 +2,7 @@ import type { Id } from '@/core/model'
 import { StrokeStamper, type BrushSettings, type StrokePoint } from '../brushes'
 import type { SketchEngine } from '../engine'
 import { runCpu, warpCpu } from './cpu'
+import { INSIDE_ONLY, maskWeights } from './edges'
 import type { AdjustValues, FilterId } from './filters'
 import { AdjustGl } from './gpu'
 
@@ -86,12 +87,29 @@ export class AdjustSession extends LayerSession {
   private mask: C2 | null = null
   private stroke: { c: C2; stamper: StrokeStamper; opacity: number } | null = null
   private scratch: C2
+  private alphaLock: boolean
+  /** CPU path: how selected each pixel is (read once). */
+  private selWeights: Float32Array | null | undefined
 
-  constructor(engine: SketchEngine, layerId: Id) {
+  /** `alphaLock`: the layer's alpha lock, so the result keeps every pixel's opacity. */
+  constructor(engine: SketchEngine, layerId: Id, alphaLock = false) {
     super(engine, layerId)
+    this.alphaLock = alphaLock
     this.gpu = AdjustGl.create(this.w, this.h)
-    this.gpu?.setSource(this.original.canvas)
+    if (this.gpu) {
+      this.gpu.setSource(this.original.canvas)
+      this.gpu.setMask(engine.selectionMask)
+      this.gpu.alphaLock = alphaLock
+    }
     this.scratch = this.engine.canvas()
+  }
+
+  private selection(): Float32Array | null {
+    if (this.selWeights === undefined) {
+      const sel = this.engine.selectionMask
+      this.selWeights = sel ? maskWeights(sel.getContext('2d')!.getImageData(0, 0, this.w, this.h)) : null
+    }
+    return this.selWeights
   }
 
   get onGpu() {
@@ -111,12 +129,12 @@ export class AdjustSession extends LayerSession {
 
   renderFilter(id: FilterId, values: AdjustValues) {
     // ASCII art has no Adjustments shader; its CPU path is quick enough for a preview.
-    this.result = this.gpu && id !== 'ascii' ? this.gpu.run(id, values) : this.cpuCanvas(runCpu(id, values, this.pixels()))
+    this.result = this.gpu && id !== 'ascii' ? this.gpu.run(id, values) : this.cpuCanvas(runCpu(id, values, this.pixels(), { mask: INSIDE_ONLY.has(id) ? this.selection() : null, alphaLock: this.alphaLock }))
     this.compose()
   }
 
   renderWarp(field: Float32Array, fw: number, fh: number, cell: number, amount: number) {
-    this.result = this.gpu ? this.gpu.warp(field, fw, fh, cell, amount) : this.cpuCanvas(warpCpu(this.pixels(), field, fw, fh, cell, amount))
+    this.result = this.gpu ? this.gpu.warp(field, fw, fh, cell, amount) : this.cpuCanvas(warpCpu(this.pixels(), field, fw, fh, cell, amount, this.alphaLock))
     this.compose()
   }
 

@@ -112,6 +112,8 @@ export interface AdjustStudioProps {
   mode: AdjustMode
   engine: SketchEngine
   layerId: Id
+  /** The layer's alpha lock: adjustments then keep every pixel's opacity. */
+  alphaLock?: boolean
   /** The current brush (paint-on mode and Clone). */
   brush: BrushSettings
   view: View
@@ -277,7 +279,7 @@ function FilterStudio(p: AdjustStudioProps & { id: FilterId }) {
   const [paintOn, setPaintOn] = useState(false)
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null)
   const session = useSession(
-    () => new AdjustSession(engine, layerId),
+    () => new AdjustSession(engine, layerId, p.alphaLock),
     (shown) => {
       if (shown) commit(layerId)
       refresh()
@@ -521,7 +523,7 @@ function LiquifyStudio(p: AdjustStudioProps) {
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null)
   const [field] = useState(() => new LiquifyField(engine.width, engine.height))
   const session = useSession(
-    () => new AdjustSession(engine, layerId),
+    () => new AdjustSession(engine, layerId, p.alphaLock),
     (shown) => {
       if (shown) commit(layerId)
       refresh()
