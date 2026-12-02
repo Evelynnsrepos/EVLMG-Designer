@@ -40,6 +40,8 @@ jobs:
           [ -n "$v" ] || v=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' package.json | head -1)
           echo "version=$v" >> "$GITHUB_OUTPUT"
           url="https://github.com/${{ github.repository }}/releases/download/v$v/Evelopment.Games.Designer_${v}_amd64.deb"
+          # Test builds (a version with a dash) only have Tauri 3 files, built by tauri-alpha.yml.
+          case "$v" in *-*) if [ "${{ github.event_name }}" = push ]; then echo "::notice::v$v is a test build"; exit 0; fi;; esac
           # A push to main can come before the release has its .deb; the release run builds it later.
           if [ "${{ github.event_name }}" = push ] && ! curl -fsIL -o /dev/null "$url"; then
             echo "::notice::v$v has no .deb yet, the release run builds the Flatpak"

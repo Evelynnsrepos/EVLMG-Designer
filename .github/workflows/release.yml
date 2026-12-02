@@ -11,7 +11,36 @@ permissions:
   contents: write
 
 jobs:
+  # A version with a dash (0.36.0-4) is a test build: it gets only the Tauri 3 files (her decision, 2 Dec 2026).
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      pre: ${{ steps.v.outputs.pre }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          v=$(node -p "require('./package.json').version")
+          case "$v" in *-*) echo "pre=true" >> "$GITHUB_OUTPUT";; *) echo "pre=false" >> "$GITHUB_OUTPUT";; esac
+
+  # Test builds: the release page itself (stable releases get theirs from tauri-action below).
+  test-release:
+    needs: version
+    if: needs.version.outputs.pre == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          v=$(node -p "require('./package.json').version")
+          gh release view "v$v" -R ${{ github.repository }} >/dev/null 2>&1 || \
+            gh release create "v$v" -R ${{ github.repository }} --prerelease --target "$GITHUB_SHA" \
+              --title "Eve.Lopment Games Designer v$v (in testing, Tauri 3)" --notes-file "docs/releases/v$v.md"
+
   build:
+    needs: version
+    if: needs.version.outputs.pre != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -107,7 +136,8 @@ jobs:
 
   # "Tauri alpha": the same app on Tauri 3 with its own Chromium (src-tauri-alpha), for every system.
   tauri-alpha:
-    needs: build
+    needs: [build, test-release]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') }}
     uses: ./.github/workflows/tauri-alpha.yml
     with:
       release: true
