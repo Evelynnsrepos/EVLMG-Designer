@@ -1,6 +1,6 @@
 import { CircleHelp, FileArchive, FolderOpen, FolderPlus, GitBranch, Image, Maximize2, Minimize2, MoreHorizontal, Moon, Plus, Redo2, Search, Settings, Sun, Type, Undo2, Users } from 'lucide-react'
 import { getVersion } from '@tauri-apps/api/app'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { saveBinaryFile, safeFileName } from '@/core/export'
 import { getFs, isTauri } from '@/core/fs'
 import { cloneProject, connectGitHub, listProjectRepos, repoNameFor, projectGitState, syncProjectFromGit, syncProjectToGit, useGitSync, type GitHubRepo, type ProjectGitState } from '@/core/gitsync'
@@ -9,7 +9,7 @@ import { newId, type RecentProject } from '@/core/model'
 import { deleteProject, importProjectZip, isProjectFolder, loadProject, readRecents, removeRecent, saveMeta, upsertRecent, zipProject } from '@/core/project'
 import { useAppStore, useProjectStore, useSettings, type HomeSection, type ProjectFolder, type SectionHeight, type SectionWidth } from '@/core/state'
 import { confirmDialog, promptDialog } from '@/shared/dialogs'
-import { Modal } from '@/shared/ui'
+import { Modal, PopMenu } from '@/shared/ui'
 import { maybeStartTour, useHelp } from '../help/help'
 import { toggleTheme, useTheme } from '../theme'
 import { openSettings } from '../settings/open'
@@ -381,6 +381,7 @@ function FolderSection({
 }) {
   const [over, setOver] = useState<'project' | 'section' | null>(null)
   const [menu, setMenu] = useState(false)
+  const menuBtn = useRef<HTMLButtonElement>(null)
   const at = sections.findIndex((s) => s.id === section.id)
   const resize = (patch: Partial<HomeSection>) => setSections(sections.map((s) => (s.id === section.id ? { ...s, ...patch } : s)))
   const move = (by: number) => {
@@ -419,11 +420,11 @@ function FolderSection({
       <h2 className="home-section-title" draggable={!expanded} title="Drag onto another section to move it there" onDragStart={(e) => e.dataTransfer.setData(SECTION_DRAG, section.id)}>
         <span className="home-section-name">{title}</span>
         <span className="muted launcher-section-count">{children.length}</span>
-        <button className="icon-btn home-section-menu-btn" title="Section menu: size, move, rename" onClick={() => setMenu(!menu)}>
+        <button ref={menuBtn} className="icon-btn home-section-menu-btn" title="Section menu: size, move, rename" onClick={() => setMenu(!menu)}>
           <MoreHorizontal size={16} />
         </button>
         {menu && (
-          <div className="menu home-section-menu" onMouseLeave={() => setMenu(false)}>
+          <PopMenu anchor={menuBtn.current} className="home-section-menu" onClose={() => setMenu(false)}>
             <div className="home-size-label muted">Width</div>
             <div className="home-size-row">
               {WIDTHS.map(([w, label]) => (
@@ -452,7 +453,7 @@ function FolderSection({
                 Delete section
               </button>
             )}
-          </div>
+          </PopMenu>
         )}
       </h2>
       <div className="home-section-body">
@@ -481,6 +482,7 @@ function ProjectCard({
   gitBusy: boolean
 }) {
   const [menu, setMenu] = useState(false)
+  const menuBtn = useRef<HTMLButtonElement>(null)
   // 0.20: whether the project is saved to Git, shown as a marker on the card.
   const [git, setGit] = useState<ProjectGitState | null>(null)
   const gitRunning = !!useGitSync((s) => s.busy) || gitBusy
@@ -581,11 +583,11 @@ function ProjectCard({
           )}
         </div>
       </button>
-      <button className="icon-btn project-card-menu" title="Project menu" onClick={() => setMenu(!menu)}>
+      <button ref={menuBtn} className="icon-btn project-card-menu" title="Project menu" onClick={() => setMenu(!menu)}>
         <MoreHorizontal size={16} />
       </button>
       {menu && (
-        <div className="menu" style={{ top: 40, right: 8 }} onMouseLeave={() => setMenu(false)}>
+        <PopMenu anchor={menuBtn.current} onClose={() => setMenu(false)}>
           {missing ? (
             <button
               onClick={async () => {
@@ -635,7 +637,7 @@ function ProjectCard({
               </button>
             </>
           )}
-        </div>
+        </PopMenu>
       )}
       {showBackups && <BackupsDialog project={project} onClose={() => setShowBackups(false)} onRestored={onChanged} />}
     </div>
