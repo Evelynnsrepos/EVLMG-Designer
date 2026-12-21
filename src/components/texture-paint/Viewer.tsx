@@ -4,6 +4,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js'
 import { meshesOf, parseModel } from '@/shared/model3d'
 import { jumpedSeam, uvFlipped, uvToPixel } from './model'
+import { penData } from '@/shared/sketch/pen'
+import { useInputSettings } from '@/shared/sketch/inputSettings'
 
 /** What the 3D view needs from the texture side. */
 export interface PaintTarget {
@@ -106,7 +108,8 @@ export function Viewer({ bytes, path, target, onOriginal, onModel, filling, onFi
       return hit?.uv ? uvToPixel(hit.uv.x, hit.uv.y, live.current.target.size, uvFlipped(path)) : null
     }
     let last: { x: number; y: number } | null = null
-    const pressure = (e: PointerEvent) => (e.pointerType === 'pen' ? Math.max(0.05, e.pressure) : 1)
+    // App-wide pressure curve, and Linux pens read through GTK, same as Draw.
+    const pressure = (e: PointerEvent) => penData(e, useInputSettings.getState().pressureCurve).pressure
     const down = (e: PointerEvent) => {
       if (e.button !== 0 || e.altKey) return
       if (live.current.filling) {

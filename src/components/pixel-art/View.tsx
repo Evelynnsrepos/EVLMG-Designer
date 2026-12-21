@@ -67,7 +67,7 @@ import { grayHex, grayscale, nearest, paletteOf, reduce, swapColors } from '@/sh
 import { borderMask, ellipseMask, growMask, invertMask, maskToText, textToMask, bounds, combine, cut, flipImg, imgMask, lassoMask, maskImg, outline, paste, placeMask, rectMask, rotate90, rotateAny, scaleImg, wandMask, wrapShift, type Combine, type Mask } from './selection'
 import { gentle, HOLD_MS, keys as shapeKeys, PERFECT_MS, perfect, recognize, resize, type Shape } from '@/shared/sketch/quickshape'
 import { holdTolerance, useInputSettings } from '@/shared/sketch/inputSettings'
-import { MotionFilter } from '@/shared/sketch/pen'
+import { MotionFilter, penData } from '@/shared/sketch/pen'
 import { ShapePanel } from './ShapePanel'
 import { useShapeTool, withShapes } from './shapeTool'
 import { boxPoints, fromQuickShape, fromStroke, hitShape, newShape, type VShape } from '@/shared/pixel/shapes'
@@ -2617,8 +2617,8 @@ function edge(g: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y
 /** A map cell: the tile number and its mirror/turn bits (stored above bit 16). */
 const tileOf = (v: number) => ({ n: v & 0xffff, flags: v >> 16 })
 
-/** Pen pressure, or full for a mouse. */
-const penPressure = (e: React.PointerEvent) => (e.pointerType === 'pen' ? Math.max(0.05, e.pressure) : 1)
+/** Pen pressure through the app-wide pressure curve (Linux pens via GTK too), or full for a mouse. */
+const penPressure = (e: React.PointerEvent) => penData(e.nativeEvent, useInputSettings.getState().pressureCurve).pressure
 
 /** The pixels along a curve from a to b, bent towards c. */
 function bezier(a: Pt, c: Pt, b: Pt): Pt[] {
