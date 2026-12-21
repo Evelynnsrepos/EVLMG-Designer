@@ -2,7 +2,7 @@ import { accentAlpha, accentNow } from '@/shared/canvas/theme'
 import { ArrowDown, ArrowUp, Ban, Brush, Dices, Download, Eraser, Eye, EyeOff, PaintBucket, Plus, Sparkles, SquareDashed, StickyNote, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PanelProps } from '@/core/registry'
-import { useDocument, useProjectStore, useSettings, isTextField, useUndoRedoKeys } from '@/core/state'
+import { useDocument, useIntentHandler, useProjectStore, useSettings, isTextField, useUndoRedoKeys } from '@/core/state'
 import { saveBinaryFile, safeFileName } from '@/core/export'
 import { pickAndImportAssets, resolveAssetPath } from '@/core/assets'
 import { getFs } from '@/core/fs'
@@ -324,6 +324,11 @@ export default function View({ documentId, active }: PanelProps) {
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- doc.update is stable
   }, [active])
 
+  // Send to… from other tools (a drawing, a material's colour): opens the tileset window for the picture.
+  useIntentHandler('level-layout', (intent) => {
+    if (intent.action !== 'add-image' || typeof intent.path !== 'string') return
+    setImporting({ image: intent.path, title: 'Add a tileset', initial: { name: String(intent.name ?? 'Picture') } })
+  }, !!root)
   if (!d) return null
   const cellAt = (e: React.MouseEvent) => {
     const c = canvas.current!
