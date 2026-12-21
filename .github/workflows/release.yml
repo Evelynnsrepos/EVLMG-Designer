@@ -139,6 +139,11 @@ jobs:
     needs: [build, test-release]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') }}
     uses: ./.github/workflows/tauri-alpha.yml
+    # pages + id-token: the Flatpak test update channel goes to GitHub Pages.
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
     with:
       release: true
     secrets: inherit

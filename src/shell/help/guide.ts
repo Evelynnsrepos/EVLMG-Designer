@@ -327,6 +327,7 @@ export const BASICS: Record<string, GuideTopic> = {
       'Updates are signed: the app only installs a file that came from the official release. If the check fails, nothing is installed and nothing changes.',
       'The Flatpak and the .deb are updated by your system: the card tells you a new version is out, and your Software app (GNOME Software or Discover) or flatpak update installs it.',
       'Tauri 3 (the Alpha files, every system): this build has its own built-in Chromium and its own update file, so it only tells you about new Tauri 3 builds. Download them from the release page.',
+      'Test builds as a Flatpak (the Alpha .flatpak): they have their own update channel. Install the Alpha .flatpak once, and from then on your Software app or flatpak update brings every new test build. The normal Flatpak never gets test builds, so both can be installed side by side.',
     ],
     tips: [
       'Settings > General > Updates turns the check off, checks right now, and shows your version.',

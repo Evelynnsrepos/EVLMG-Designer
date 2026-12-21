@@ -178,6 +178,9 @@ needs GTK 4 (every current distro has it); on NixOS use the Flatpak or start the
 
 **Flatpak:** `flatpak install Evelopment.Games.Designer_<version>_x86_64.flatpak`.
 On NixOS, turn Flatpak on first with `services.flatpak.enable = true;` in your system configuration.
+The test builds' Flatpak (`*Alpha*.flatpak`) has its own update channel: once installed from that file (or with
+`flatpak install --from https://evelynnsrepos.github.io/EVLMG-Designer/egd-test.flatpakref`), your Software app and
+`flatpak update` bring each new test build. The stable Flatpak never gets test builds.
 Drawing slow or the window blank? Settings, General, Drawing speed shows if the graphics card is used and has a
 drawing test, plus a graphics mode switch for drivers that don't work well.
 

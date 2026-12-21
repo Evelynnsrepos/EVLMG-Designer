@@ -90,6 +90,12 @@ jobs:
   flatpak:
     needs: build
     runs-on: ubuntu-latest
+    outputs:
+      channel: ${{ steps.channel.outputs.ready }}
+    env:
+      # Flatpak test update channel on this repo's GitHub Pages (docs/UPDATES.md). Without the key it is skipped.
+      FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
+      REPO_URL: https://evelynnsrepos.github.io/EVLMG-Designer/repo
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
       options: --privileged
@@ -118,6 +124,17 @@ jobs:
           missing=$(flatpak run --command=sh io.github.evelynnsrepos.egd.alpha -c 'ldd /app/lib/egd-alpha/egd-alpha /app/lib/egd-alpha/libcef.so | grep "not found"; command -v zypak-wrapper || echo "zypak-wrapper not found"' | grep "not found" || true)
           echo "$missing"
           test -z "$missing"
+      # Test builds go into their own Flatpak repo (never the stable one), and the .flatpak is rebuilt to follow it.
+      - name: Test update channel
+        id: channel
+        if: ${{ inputs.release && env.FLATPAK_GPG_PRIVATE_KEY != '' }}
+        run: |
+          packaging/tauri-alpha/test-channel.sh egd-alpha.flatpak
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      - if: steps.channel.outputs.ready == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: pages
       - name: Name it
         run: |
           v=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' package.json | head -1)
@@ -141,6 +158,21 @@ jobs:
           if [ -n "$old" ]; then curl -fsS -X DELETE -H "Authorization: Bearer $TOKEN" "$api/releases/assets/$old"; fi
           curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/octet-stream" --data-binary @"$f" \
             "https://uploads.github.com/repos/${{ github.repository }}/releases/$id/assets?name=$name" > /dev/null
+
+  # Publishes the test channel on GitHub Pages. Needs Settings > Pages > Source "GitHub Actions" (docs/UPDATES.md);
+  # until then this job fails on its own and the release still goes through.
+  test-channel:
+    needs: flatpak
+    if: needs.flatpak.outputs.channel == 'true'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/deploy-pages@v4
 
   # The alpha's own update file: tells alpha users about new alpha builds (they download them from the release page).
   update-file:
