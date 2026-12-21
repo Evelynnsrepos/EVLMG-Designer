@@ -22,6 +22,7 @@ export function StylePanel({ d, selected, onScene }: { d: CardDoc; selected: Car
   const patch = (fn: (n: CardNode) => CardNode) => onScene((s) => updateNodes(s, ids, fn))
   const texts = selected.filter((n): n is CardTextNode => n.kind === 'card-text')
   const shapes: CardNode[] = selected.filter((n) => n.kind === 'rect' || n.kind === 'ellipse' || n.kind === 'line')
+  const rects = selected.filter((n): n is Extract<CardNode, { kind: 'rect' }> => n.kind === 'rect')
   const pictures = selected.filter((n): n is CardImageNode => n.kind === 'card-image')
   const t = texts[0]
 
@@ -99,6 +100,13 @@ export function StylePanel({ d, selected, onScene }: { d: CardDoc; selected: Car
             <span className="cd-label">Outline width</span>
             <input className="input cd-num" type="number" min={0} value={(shapes[0] as { strokeWidth?: number }).strokeWidth ?? 2} onChange={(e) => patch((n) => (shapes.includes(n) ? { ...n, strokeWidth: Math.max(0, Number(e.target.value) || 0) } : n))} />
           </label>
+          {rects.length ? (
+            <label className="cd-row" title="0 = sharp corners">
+              <span className="cd-label">Round corners</span>
+              <input type="range" min={0} max={200} value={rects[0].cornerRadius ?? 0} aria-label="Round corners" onChange={(e) => patch((n) => (n.kind === 'rect' && rects.includes(n) ? { ...n, cornerRadius: Number(e.target.value) || undefined } : n))} />
+              <span className="cd-muted">{rects[0].cornerRadius ?? 0}</span>
+            </label>
+          ) : null}
         </>
       ) : null}
       {pictures.length ? (
