@@ -1,10 +1,12 @@
 // EXPERIMENTAL: Material Lab, first screens (gallery, big preview, Simple view). The Graph view comes next.
 import { zipSync } from 'fflate'
-import { Dices, Grid3x3, Image as ImageIcon, LayoutGrid, Loader2, RotateCcw, Save, Search, Undo2, Redo2, Circle, SlidersHorizontal, Workflow } from 'lucide-react'
+import { Box, Dices, Grid3x3, Image as ImageIcon, LayoutGrid, Loader2, RotateCcw, Save, Search, Undo2, Redo2, Circle, SlidersHorizontal, Workflow } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { safeFileName, saveBinaryFile } from '@/core/export'
 import type { PanelProps } from '@/core/registry'
-import { useDocument, useProjectStore } from '@/core/state'
+import { postIntent, useDocument, useProjectStore } from '@/core/state'
+import { importAssetFromBlob } from '@/core/assets'
+import { openComponent } from '@/shell/editor/actions'
 import type { Json } from '@/shared/material/gen'
 import {
   createMaterialDoc, emptyGraph, GALLERY, galleryGraph, loadMaterial, MAPS, MATERIAL_SLIDERS, materialNode, materialParam,
@@ -44,6 +46,8 @@ const T = {
   save: 'Save as images',
   saveHint: 'One PNG per map, in a ZIP, with your slider settings baked in. Works in Godot, Unity, Blender and other engines. The ZIP also has a ready Godot material (.tres): unpack it into your Godot project and drop the .tres on a mesh.',
   send: 'Send colour to…',
+  paint: 'Paint it on a 3D model',
+  paintHint: 'Sends colour, roughness, metal and height to Texture Paint, where you put the material on the whole model or on the parts you click',
   size: 'Size',
   noGpu: 'This device has no WebGL2, which Material Lab needs to draw materials.',
   error: 'This material could not be drawn:',
@@ -270,6 +274,31 @@ export default function View({ documentId, active }: PanelProps) {
     }
   }
 
+  // every channel Texture Paint has, with the sliders baked in, as project pictures
+  const sendToModel = async () => {
+    const root = useProjectStore.getState().root
+    if (!graph || !root) return
+    setBusy(true)
+    try {
+      const r = renderer()
+      r.variation = variation
+      const m = renderMaps(r, loadMaterial(graph), exportSize, ['albedo', 'roughness', 'metallic', 'depth'])
+      const pairs = [['color', 'albedo'], ['roughness', 'roughness'], ['metal', 'metallic'], ['height', 'depth']] as const
+      const out: Record<string, string> = {}
+      for (const [channel, key] of pairs) {
+        // no height in the material: leave the model's height alone
+        if (key === 'depth' && !m.depth) continue
+        const png = await mapPng(key, m[key] ?? null, exportSize, graph)
+        const asset = await importAssetFromBlob(root, new Blob([png as BlobPart], { type: 'image/png' }), 'image', `${safeFileName(title)}_${key}.png`)
+        if (asset) out[channel] = asset.path
+      }
+      postIntent('texture-paint', { action: 'add-material', name: title, maps: out })
+      openComponent('texture-paint')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   // the colour map with the sliders baked in, for tools that take a picture (Asset Pool, Moodboard, …)
   const picture = async () => {
     if (!graph) return null
@@ -391,6 +420,7 @@ export default function View({ documentId, active }: PanelProps) {
           </label>
           <button onClick={() => void save()} disabled={busy}><Save size={16} /> {T.save}</button>
           <SendMenu title={title} picture={picture} label={T.send} />
+          <button onClick={() => void sendToModel()} disabled={busy} title={T.paintHint}><Box size={16} /> {T.paint}</button>
         </div>
       </aside>
     </div>
