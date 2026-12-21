@@ -18,6 +18,8 @@ import { UpdateCard } from '../updates/UpdateCard'
 import { GpuCard } from '../updates/GpuCard'
 import { homeLayout, moveSection, moveToFolder, WIDTH_COLUMNS } from './folders'
 import { JoinDialog } from '../collab/CollabDialogs'
+import { useLang } from '@/shared/i18n'
+import { UI } from './launcherText'
 import './launcher.css'
 
 /** Drag type for a project card dragged onto a start-screen folder (0.21). */
@@ -52,7 +54,7 @@ const setFolders = (projectFolders: ProjectFolder[]) => changeLayout({ projectFo
 const setSections = (homeSections: HomeSection[]) => changeLayout({ homeSections })
 
 async function newFolder(path?: string) {
-  const name = (await promptDialog('New section', ''))?.trim()
+  const name = (await promptDialog(UI.newSection, ''))?.trim()
   if (!name) return
   const id = newId()
   const folders = [...useSettings.getState().projectFolders, { id, name, open: true, paths: [] }]
@@ -61,6 +63,7 @@ async function newFolder(path?: string) {
 
 /** Project list shown on startup (spec 4, PM-1..PM-8). */
 export function Launcher() {
+  useLang() // texts follow a language switch
   const [projects, setProjects] = useState<RecentProject[] | null>(null)
   const [missing, setMissing] = useState<Set<string>>(new Set())
   const [error, setError] = useState<string | null>(null)
@@ -113,15 +116,15 @@ export function Launcher() {
       await useProjectStore.getState().open(path)
       useAppStore.getState().go('editor')
     } catch (e) {
-      setError(`Could not open project: ${e instanceof Error ? e.message : String(e)}`)
+      setError(UI.couldNotOpen(e instanceof Error ? e.message : String(e)))
     }
   }
 
   const openExisting = async () => {
-    const path = await getFs().pickFolder('Open a project folder')
+    const path = await getFs().pickFolder(UI.openFolder)
     if (!path) return
     if (!(await isProjectFolder(path))) {
-      setError('That folder is not an Eve.Lopment Games Designer project (no project.json).')
+      setError(UI.notProject)
       return
     }
     await open(path)
@@ -130,17 +133,17 @@ export function Launcher() {
   const openFromGit = async () => {
     // 0.21: Git on this computer is usually logged in to GitHub already, so connect first instead of asking for an address.
     if (!useSettings.getState().githubLogin) {
-      setBusy('Connecting GitHub…')
+      setBusy(UI.connecting)
       const ok = await connectGitHub()
       setBusy(null)
-      if (!ok) return cloneFrom((await promptDialog('Import from Git: repository address', ''))?.trim())
+      if (!ok) return cloneFrom((await promptDialog(UI.gitAddress, ''))?.trim())
     }
     try {
       setError(null)
-      setBusy('Looking up your projects on GitHub…')
+      setBusy(UI.lookingUp)
       setRepos(await listProjectRepos())
     } catch (e) {
-      setError(`Could not list your GitHub projects: ${e instanceof Error ? e.message : String(e)}`)
+      setError(UI.couldNotList(e instanceof Error ? e.message : String(e)))
     } finally {
       setBusy(null)
     }
@@ -160,13 +163,13 @@ export function Launcher() {
     if (!url) return
     try {
       setError(null)
-      setBusy('Downloading the project from Git…')
+      setBusy(UI.downloading)
       const roots = await cloneProject(url)
       if (roots.length === 1) return void (await open(roots[0]))
       // A repository with several projects: put them all on the start screen.
       await addRecents(roots)
     } catch (e) {
-      setError(`Could not open from Git: ${e instanceof Error ? e.message : String(e)}`)
+      setError(UI.couldNotGit(e instanceof Error ? e.message : String(e)))
     } finally {
       setBusy(null)
     }
@@ -180,7 +183,7 @@ export function Launcher() {
     setRepos(null)
     const failed: string[] = []
     for (const [i, r] of list.entries()) {
-      setBusy(`Downloading ${r.name} (${i + 1} of ${list.length})…`)
+      setBusy(UI.downloadingOne(r.name, i + 1, list.length))
       try {
         await addRecents(await cloneProject(r.cloneUrl))
       } catch (e) {
@@ -188,17 +191,17 @@ export function Launcher() {
       }
     }
     setBusy(null)
-    setError(failed.length ? `Could not download ${failed.length} of ${list.length}:\n${failed.join('\n')}` : null)
+    setError(failed.length ? `${UI.failedSome(failed.length, list.length)}\n${failed.join('\n')}` : null)
   }
 
   const importZip = async () => {
-    const [file] = await getFs().pickFiles('Import a project zip', ['zip'])
+    const [file] = await getFs().pickFiles(UI.importZip, ['zip'])
     if (!file) return
     try {
       setError(null)
       await open(await importProjectZip(await getFs().readBinary(file)))
     } catch (e) {
-      setError(`Could not import project: ${(e as Error).message}`)
+      setError(UI.couldNotImport((e as Error).message))
     }
   }
 
@@ -222,48 +225,48 @@ export function Launcher() {
           </div>
           {!!projects?.length && (
             <div className="launcher-tools">
-              <button className="icon-btn launcher-add" title="Add a section (for example Games, YouTube videos or Writing)" onClick={() => void newFolder()}>
+              <button className="icon-btn launcher-add" title={UI.addSection} onClick={() => void newFolder()}>
                 <FolderPlus size={17} />
               </button>
               <label className="launcher-search">
                 <Search size={15} />
-                <input className="input" type="search" placeholder="Search your projects" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && (e.preventDefault(), setQuery(''))} />
+                <input className="input" type="search" placeholder={UI.search} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && (e.preventDefault(), setQuery(''))} />
               </label>
-              <button className="icon-btn" title="Undo the last start screen change (Ctrl+Z)" disabled={!past.length} onClick={() => undoLayout()}>
+              <button className="icon-btn" title={UI.undo} disabled={!past.length} onClick={() => undoLayout()}>
                 <Undo2 size={16} />
               </button>
-              <button className="icon-btn" title="Redo (Ctrl+Shift+Z)" disabled={!future.length} onClick={() => undoLayout(true)}>
+              <button className="icon-btn" title={UI.redo} disabled={!future.length} onClick={() => undoLayout(true)}>
                 <Redo2 size={16} />
               </button>
             </div>
           )}
         </div>
         <div className="launcher-actions">
-          <button className="icon-btn" title="Help" data-tour="help" onClick={() => useHelp.getState().openReport()}>
+          <button className="icon-btn" title={UI.help} data-tour="help" onClick={() => useHelp.getState().openReport()}>
             <CircleHelp size={16} />
           </button>
-          <button className="icon-btn" title="Settings" onClick={openSettings}>
+          <button className="icon-btn" title={UI.settings} onClick={openSettings}>
             <Settings size={16} />
           </button>
-          <button className="icon-btn" title="Toggle light/dark theme" data-tour="theme-toggle" onClick={toggleTheme}>
+          <button className="icon-btn" title={UI.theme} data-tour="theme-toggle" onClick={toggleTheme}>
             {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
           </button>
           <button className="btn" data-tour="join-project" onClick={() => setJoinOpen(true)}>
-            <Users size={16} /> Join project
+            <Users size={16} /> {UI.join}
           </button>
           <button className="btn" data-tour="open-folder" onClick={() => void openExisting()}>
-            <FolderOpen size={16} /> Open existing folder
+            <FolderOpen size={16} /> {UI.openExisting}
           </button>
           {isTauri() && (
-            <button className="btn" title="Download a project from GitHub (or any Git repository) as a new project and keep it synced (one person only)" onClick={() => void openFromGit()}>
-              <GitBranch size={16} /> Import from Git
+            <button className="btn" title={UI.fromGitHint} onClick={() => void openFromGit()}>
+              <GitBranch size={16} /> {UI.fromGit}
             </button>
           )}
           <button className="btn" onClick={() => void importZip()}>
-            <FileArchive size={16} /> Import zip
+            <FileArchive size={16} /> {UI.importZipBtn}
           </button>
           <button className="btn btn-primary" data-tour="new-project" onClick={() => useAppStore.getState().go('new-project')}>
-            <Plus size={16} /> New Project
+            <Plus size={16} /> {UI.newProject}
           </button>
         </div>
       </header>
@@ -275,21 +278,21 @@ export function Launcher() {
       {repos && (
         <Modal onClose={() => setRepos(null)}>
           <div className="gitsync-dialog">
-            <h3>Import from GitHub</h3>
-            {repos.length === 0 && <p className="muted">No project repositories (egd-…) on GitHub yet.</p>}
+            <h3>{UI.fromGitHub}</h3>
+            {repos.length === 0 && <p className="muted">{UI.noRepos}</p>}
             <div className="gitsync-choices">
               {onGitHubOnly(repos).length > 1 && (
                 <button className="btn btn-primary" onClick={() => void importAll(onGitHubOnly(repos))}>
-                  Import all {onGitHubOnly(repos).length} projects that are not on this computer yet
+                  {UI.importAll(onGitHubOnly(repos).length)}
                 </button>
               )}
               {repos.map((r) => (
                 <button key={r.name} className="btn" onClick={() => void cloneFrom(r.cloneUrl)}>
-                  {r.name} <span className="muted gitsync-small">{onGitHubOnly([r]).length ? new Date(r.updatedAt).toLocaleDateString() : 'already on this computer'}</span>
+                  {r.name} <span className="muted gitsync-small">{onGitHubOnly([r]).length ? new Date(r.updatedAt).toLocaleDateString() : UI.alreadyHere}</span>
                 </button>
               ))}
-              <button className="btn btn-ghost" onClick={() => void promptDialog('Import from Git: repository address', '').then((u) => cloneFrom(u?.trim()))}>
-                Another repository address…
+              <button className="btn btn-ghost" onClick={() => void promptDialog(UI.gitAddress, '').then((u) => cloneFrom(u?.trim()))}>
+                {UI.otherAddress}
               </button>
             </div>
           </div>
@@ -307,15 +310,15 @@ export function Launcher() {
 
       {projects && projects.length === 0 && (
         <div className="launcher-empty">
-          <h2>No projects yet</h2>
-          <p className="muted">Create your first game project to get started.</p>
+          <h2>{UI.noProjects}</h2>
+          <p className="muted">{UI.firstProject}</p>
           <button className="btn btn-primary" onClick={() => useAppStore.getState().go('new-project')}>
-            <Plus size={16} /> New Project
+            <Plus size={16} /> {UI.newProject}
           </button>
         </div>
       )}
 
-      {!!projects?.length && shown?.length === 0 && <p className="muted">No project matches "{query}".</p>}
+      {!!projects?.length && shown?.length === 0 && <p className="muted">{UI.noMatch(query)}</p>}
 
       {words.length ? (
         <div className="project-grid">{shown?.map(card)}</div>
@@ -329,7 +332,7 @@ export function Launcher() {
                 const list =
                   sec.id === 'recent' ? projects.slice(0, RECENT_COUNT) : sec.id === 'rest' ? projects.filter((p) => !folders.some((f) => f.paths.includes(p.path))) : projects.filter((p) => folder!.paths.includes(p.path))
                 if (sec.id === 'rest' && !list.length) return null
-                const title = folder?.name ?? (sec.id === 'recent' ? 'Recent projects' : folders.length ? 'Not in a section' : 'All projects')
+                const title = folder?.name ?? (sec.id === 'recent' ? UI.recent : folders.length ? UI.notInSection : UI.all)
                 return (
                   <FolderSection key={sec.id} section={sec} sections={sections} title={title} folder={folder} folders={folders} expanded={expanded === sec.id} onExpand={(on) => setExpanded(on ? sec.id : null)}>
                     {list.map(card)}
@@ -343,17 +346,8 @@ export function Launcher() {
   )
 }
 
-const WIDTHS: [SectionWidth, string][] = [
-  ['narrow', 'Narrow'],
-  ['medium', 'Medium'],
-  ['wide', 'Wide'],
-  ['half', 'Half'],
-  ['full', 'Full width'],
-]
-const HEIGHTS: [SectionHeight, string][] = [
-  ['short', 'Short'],
-  ['tall', 'Tall'],
-]
+const WIDTHS: SectionWidth[] = ['narrow', 'medium', 'wide', 'half', 'full']
+const HEIGHTS: SectionHeight[] = ['short', 'tall']
 
 /**
  * A start screen section: a box with a light edge. A folder section ("Games", "YouTube videos") holds the projects put
@@ -379,6 +373,7 @@ function FolderSection({
   onExpand: (on: boolean) => void
   children: React.ReactNode[]
 }) {
+  useLang() // texts follow a language switch
   const [over, setOver] = useState<'project' | 'section' | null>(null)
   const [menu, setMenu] = useState(false)
   const at = sections.findIndex((s) => s.id === section.id)
@@ -389,12 +384,12 @@ function FolderSection({
   }
   const rename = async () => {
     setMenu(false)
-    const name = (await promptDialog('Rename section', folder!.name))?.trim()
+    const name = (await promptDialog(UI.renameSection, folder!.name))?.trim()
     if (name) setFolders(folders.map((f) => (f.id === folder!.id ? { ...f, name } : f)))
   }
   const remove = async () => {
     setMenu(false)
-    const ok = await confirmDialog({ title: `Delete the section "${folder!.name}"?`, message: 'Only the section goes away. Its projects stay and move to "Not in a section". You can undo this with Ctrl+Z.', confirmLabel: 'Delete section' })
+    const ok = await confirmDialog({ title: UI.deleteSectionQ(folder!.name), message: UI.deleteSectionMsg, confirmLabel: UI.deleteSection })
     if (ok) setFolders(folders.filter((f) => f.id !== folder!.id))
   }
   return (
@@ -416,49 +411,49 @@ function FolderSection({
         if (path && section.id !== 'recent') setFolders(moveToFolder(folders, path, folder?.id ?? null))
       }}
     >
-      <h2 className="home-section-title" draggable={!expanded} title="Drag onto another section to move it there" onDragStart={(e) => e.dataTransfer.setData(SECTION_DRAG, section.id)}>
+      <h2 className="home-section-title" draggable={!expanded} title={UI.dragSection} onDragStart={(e) => e.dataTransfer.setData(SECTION_DRAG, section.id)}>
         <span className="home-section-name">{title}</span>
         <span className="muted launcher-section-count">{children.length}</span>
-        <button className="icon-btn home-section-menu-btn" title="Section menu: size, move, rename" onClick={() => setMenu(!menu)}>
+        <button className="icon-btn home-section-menu-btn" title={UI.sectionMenu} onClick={() => setMenu(!menu)}>
           <MoreHorizontal size={16} />
         </button>
         {menu && (
           <div className="menu home-section-menu" onMouseLeave={() => setMenu(false)}>
-            <div className="home-size-label muted">Width</div>
+            <div className="home-size-label muted">{UI.width}</div>
             <div className="home-size-row">
-              {WIDTHS.map(([w, label]) => (
+              {WIDTHS.map((w) => (
                 <button key={w} className={`template-chip${section.width === w ? ' on' : ''}`} onClick={() => resize({ width: w })}>
-                  {label}
+                  {UI.widths[w]}
                 </button>
               ))}
             </div>
-            <div className="home-size-label muted">Height</div>
+            <div className="home-size-label muted">{UI.height}</div>
             <div className="home-size-row">
-              {HEIGHTS.map(([h, label]) => (
+              {HEIGHTS.map((h) => (
                 <button key={h} className={`template-chip${section.height === h ? ' on' : ''}`} onClick={() => resize({ height: h })}>
-                  {label}
+                  {UI.heights[h]}
                 </button>
               ))}
             </div>
             <button disabled={at === 0} onClick={() => move(-1)}>
-              Move earlier
+              {UI.moveEarlier}
             </button>
             <button disabled={at === sections.length - 1} onClick={() => move(1)}>
-              Move later
+              {UI.moveLater}
             </button>
-            {folder && <button onClick={() => void rename()}>Rename</button>}
+            {folder && <button onClick={() => void rename()}>{UI.rename}</button>}
             {folder && (
               <button className="danger" onClick={() => void remove()}>
-                Delete section
+                {UI.deleteSection}
               </button>
             )}
           </div>
         )}
       </h2>
       <div className="home-section-body">
-        {children.length ? <div className="project-grid">{children}</div> : <p className="muted launcher-section-empty">{section.id === 'recent' ? 'Projects you open show up here.' : 'Drag a project here, or use Move to … in its menu.'}</p>}
+        {children.length ? <div className="project-grid">{children}</div> : <p className="muted launcher-section-empty">{section.id === 'recent' ? UI.emptyRecent : UI.emptySection}</p>}
       </div>
-      <button className="icon-btn home-expand" title={expanded ? 'Back to all sections (Esc)' : 'Expand this section to fill the screen'} onClick={() => onExpand(!expanded)}>
+      <button className="icon-btn home-expand" title={expanded ? UI.backToAll : UI.expand} onClick={() => onExpand(!expanded)}>
         {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
       </button>
     </section>
@@ -480,6 +475,7 @@ function ProjectCard({
   onError: (message: string) => void
   gitBusy: boolean
 }) {
+  useLang() // texts follow a language switch
   const [menu, setMenu] = useState(false)
   // 0.20: whether the project is saved to Git, shown as a marker on the card.
   const [git, setGit] = useState<ProjectGitState | null>(null)
@@ -493,7 +489,7 @@ function ProjectCard({
   }, [project.path, missing, gitRunning])
   const gitAction = async (job: () => Promise<boolean>) => {
     setMenu(false)
-    if (!(await job())) onError(useGitSync.getState().error ?? 'Git sync failed.')
+    if (!(await job())) onError(useGitSync.getState().error ?? UI.gitFailed)
     onChanged()
   }
   const [showBackups, setShowBackups] = useState(false)
@@ -501,7 +497,7 @@ function ProjectCard({
   const inFolder = folders.find((f) => f.paths.includes(project.path))
 
   const editMeta = async (field: 'name' | 'description') => {
-    const value = await promptDialog(field === 'name' ? 'Rename project' : 'Edit description', project[field])
+    const value = await promptDialog(field === 'name' ? UI.renameProject : UI.editDescription, project[field])
     if (value === null || (field === 'name' && !value.trim())) return
     const loaded = await loadProject(project.path)
     const meta = { ...loaded.meta, [field]: value.trim() }
@@ -513,7 +509,7 @@ function ProjectCard({
   /** v0.13: an optional picture on the project's card. */
   const setImage = async (pick: boolean) => {
     setMenu(false)
-    const [asset] = pick ? await pickAndImportAssets(project.path, 'image', 'Picture for the project') : []
+    const [asset] = pick ? await pickAndImportAssets(project.path, 'image', UI.picture) : []
     if (pick && !asset) return
     const loaded = await loadProject(project.path)
     await saveMeta(project.path, { ...loaded.meta, image: asset?.path ?? null })
@@ -533,17 +529,17 @@ function ProjectCard({
     setMenu(false)
     try {
       const bytes = await zipProject(project.path)
-      await saveBinaryFile({ title: 'Export project', defaultName: `${safeFileName(project.name)}.zip`, bytes, filter: { name: 'Zip', extensions: ['zip'] } })
+      await saveBinaryFile({ title: UI.exportProject, defaultName: `${safeFileName(project.name)}.zip`, bytes, filter: { name: 'Zip', extensions: ['zip'] } })
     } catch (e) {
-      onError(`Could not export project: ${(e as Error).message}`)
+      onError(UI.couldNotExport((e as Error).message))
     }
   }
 
   const remove = async () => {
     const ok = await confirmDialog({
-      title: `Delete "${project.name}"?`,
-      message: `This permanently deletes the project folder and everything in it:\n${project.path}`,
-      confirmLabel: 'Delete project',
+      title: UI.deleteProjectQ(project.name),
+      message: UI.deleteProjectMsg(project.path),
+      confirmLabel: UI.deleteProject,
       danger: true,
     })
     if (!ok) return
@@ -560,7 +556,7 @@ function ProjectCard({
           {git && (
             <span className={`project-git project-git-${git.state}`} title={git.detail} aria-label={git.detail}>
               <GitBranch size={13} />
-              {git.state === 'public' && <span className="project-git-badge">Public</span>}
+              {git.state === 'public' && <span className="project-git-badge">{UI.public}</span>}
             </span>
           )}
           {project.name}
@@ -568,20 +564,20 @@ function ProjectCard({
         {project.description && <p className="muted">{project.description}</p>}
         <div className="project-stats">
           {missing ? (
-            <span>Folder not found</span>
+            <span>{UI.folderMissing}</span>
           ) : (
             <>
-              <span title="Words">
-                <Type size={13} /> {project.stats.words.toLocaleString()} words
+              <span title={UI.words}>
+                <Type size={13} /> {UI.wordCount(project.stats.words.toLocaleString())}
               </span>
-              <span title="Images">
-                <Image size={13} /> {project.stats.images.toLocaleString()} images
+              <span title={UI.images}>
+                <Image size={13} /> {UI.imageCount(project.stats.images.toLocaleString())}
               </span>
             </>
           )}
         </div>
       </button>
-      <button className="icon-btn project-card-menu" title="Project menu" onClick={() => setMenu(!menu)}>
+      <button className="icon-btn project-card-menu" title={UI.projectMenu} onClick={() => setMenu(!menu)}>
         <MoreHorizontal size={16} />
       </button>
       {menu && (
@@ -593,33 +589,33 @@ function ProjectCard({
                 onChanged()
               }}
             >
-              Remove from list
+              {UI.removeFromList}
             </button>
           ) : (
             <>
-              <button onClick={() => void editMeta('name')}>Rename</button>
-              <button onClick={() => void editMeta('description')}>Edit description</button>
-              <button onClick={() => void setImage(true)}>{project.image ? 'Change picture…' : 'Add a picture…'}</button>
-              {project.image && <button onClick={() => void setImage(false)}>Remove picture</button>}
+              <button onClick={() => void editMeta('name')}>{UI.rename}</button>
+              <button onClick={() => void editMeta('description')}>{UI.editDescription}</button>
+              <button onClick={() => void setImage(true)}>{project.image ? UI.changePicture : UI.addPicture}</button>
+              {project.image && <button onClick={() => void setImage(false)}>{UI.removePicture}</button>}
               {folders
                 .filter((f) => f.id !== inFolder?.id)
                 .map((f) => (
                   <button key={f.id} onClick={() => (setMenu(false), setFolders(moveToFolder(folders, project.path, f.id)))}>
-                    Move to {f.name}
+                    {UI.moveTo(f.name)}
                   </button>
                 ))}
-              {inFolder && <button onClick={() => (setMenu(false), setFolders(moveToFolder(folders, project.path, null)))}>Take out of {inFolder.name}</button>}
-              <button onClick={() => (setMenu(false), void newFolder(project.path))}>Move to a new section…</button>
-              <button onClick={() => void getFs().revealInFolder(project.path)}>Show in folder</button>
-              <button onClick={() => void exportZip()}>Export as zip…</button>
+              {inFolder && <button onClick={() => (setMenu(false), setFolders(moveToFolder(folders, project.path, null)))}>{UI.takeOutOf(inFolder.name)}</button>}
+              <button onClick={() => (setMenu(false), void newFolder(project.path))}>{UI.moveToNew}</button>
+              <button onClick={() => void getFs().revealInFolder(project.path)}>{UI.showInFolder}</button>
+              <button onClick={() => void exportZip()}>{UI.exportZip}</button>
               {isTauri() && (
                 <button disabled={gitRunning} onClick={() => void gitAction(() => syncProjectToGit(project.path, project.name))}>
-                  Sync to Git
+                  {UI.syncTo}
                 </button>
               )}
               {git && git.state !== 'off' && (
                 <button disabled={gitRunning} onClick={() => void gitAction(() => syncProjectFromGit(project.path))}>
-                  Sync from Git
+                  {UI.syncFrom}
                 </button>
               )}
               <button
@@ -628,10 +624,10 @@ function ProjectCard({
                   setShowBackups(true)
                 }}
               >
-                Restore a backup…
+                {UI.restoreBackup}
               </button>
               <button className="danger" onClick={() => void remove()}>
-                Delete
+                {UI.delete}
               </button>
             </>
           )}

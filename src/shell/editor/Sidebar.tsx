@@ -23,7 +23,9 @@ import { BACKGROUND_TOOLS, deleteToolContent, hideTool, toolHasContent } from '.
 import { defaultKeys, formatCombo } from '@/core/shortcuts'
 import { keyHint } from '@/shared/hotkeyHints'
 import { openToolMap } from '../toolMap/open'
-import { MOVED_TOOLS, TOOL_GROUPS, TOOL_INFO, toolGroup } from './toolGroups'
+import { MOVED_TOOLS, TOOL_GROUPS, toolGroup } from './toolGroups'
+import { groupName, toolUseWhen, UI } from './sidebarText'
+import { useLang } from '@/shared/i18n'
 
 /** Colours for tools and folders in the sidebar (v0.13); null = none. */
 const TOOL_COLORS: (string | null)[] = [null, '#e03131', '#f08c00', '#f5b301', '#2f9e44', '#0c8599', '#1971c2', '#7048e8', '#c2255c']
@@ -36,6 +38,7 @@ const menuAt = (x: number, y: number): React.CSSProperties =>
 
 /** Always-visible component sidebar (SB-1..SB-7). */
 export function Sidebar() {
+  useLang() // texts follow a language switch
   const meta = useProjectStore((s) => s.meta)
   const updateMeta = useProjectStore((s) => s.updateMeta)
   const layoutMode = useAppStore((s) => s.layoutMode)
@@ -94,13 +97,13 @@ export function Sidebar() {
   const intoFolder = (t: ComponentType, folderId: Id | null) =>
     updateMeta({ folders: folders.map((f) => ({ ...f, tools: f.id === folderId ? [...f.tools.filter((x) => x !== t), t] : f.tools.filter((x) => x !== t) })), favorites: favorites.filter((x) => x !== t) })
   const newFolder = async (withTool?: ComponentType) => {
-    const name = await promptDialog('New folder', 'Folder')
+    const name = await promptDialog(UI.newFolder, UI.folder)
     if (!name?.trim()) return
     const f: SidebarFolder = { id: newId(), name: name.trim(), tools: withTool ? [withTool] : [] }
     updateMeta({ folders: [...folders.map((x) => ({ ...x, tools: x.tools.filter((t) => t !== withTool) })), f], favorites: withTool ? favorites.filter((x) => x !== withTool) : favorites })
   }
   const deleteDocument = async (id: Id, title: string) => {
-    const ok = await confirmDialog({ title: 'Delete document?', message: `"${title}" will be deleted permanently.`, confirmLabel: 'Delete', danger: true })
+    const ok = await confirmDialog({ title: UI.deleteDocQ, message: UI.deleteDocMsg(title), confirmLabel: UI.delete, danger: true })
     if (!ok) return
     const open = leaves(useProjectStore.getState().meta?.layout ?? null).find((p) => p.documentId === id)
     if (open) await closePanel(open.id)
@@ -192,7 +195,7 @@ export function Sidebar() {
               >
                 <button
                   className="sidebar-row"
-                  title={`${m.name} (Shift-click to open next to the others)`}
+                  title={UI.openTool(m.name)}
                   onClick={(e) => (e.shiftKey ? openComponent(m.type) : void replaceWithComponent(m.type))}
                   onContextMenu={(e) => {
                     e.preventDefault()
@@ -205,12 +208,12 @@ export function Sidebar() {
                   {!collapsed && <TeammateDots at={m.type} wholeType={m.multiDocument && !isOpen} />}
                 </button>
                 {!collapsed && (
-                  <button className={`icon-btn sidebar-star${fav ? ' on' : ''}`} title={fav ? 'Unstar (stays at the top while starred)' : 'Star: keep this tool at the top'} aria-label={fav ? `Unstar ${m.name}` : `Star ${m.name}`} aria-pressed={fav} onClick={() => toggleFavorite(m.type)}>
+                  <button className={`icon-btn sidebar-star${fav ? ' on' : ''}`} title={fav ? UI.unstarHint : UI.starHint} aria-label={fav ? UI.unstar(m.name) : UI.star(m.name)} aria-pressed={fav} onClick={() => toggleFavorite(m.type)}>
                     <Star size={13} fill={fav ? 'currentColor' : 'none'} />
                   </button>
                 )}
                 {!collapsed && m.multiDocument && (
-                  <button className="icon-btn" title={isOpen ? 'Collapse' : 'Expand'} onClick={() => setExpanded({ ...expanded, [m.type]: !isOpen })}>
+                  <button className="icon-btn" title={isOpen ? UI.collapse : UI.expand} onClick={() => setExpanded({ ...expanded, [m.type]: !isOpen })}>
                     {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                   </button>
                 )}
@@ -226,7 +229,7 @@ export function Sidebar() {
                           e.preventDefault()
                           setDocMenu({ id: d.id, type: m.type, title: d.title, x: e.clientX, y: e.clientY })
                         }}
-                        title={`${d.title} (right-click to rename, duplicate or delete, Shift-click to open next to the others)`}
+                        title={UI.docHint(d.title)}
                         {...dragProps(m.type, d.id)}
                       >
                         <span>{d.title}</span>
@@ -234,15 +237,15 @@ export function Sidebar() {
                       </button>
                       <button
                         className="icon-btn sidebar-doc-delete"
-                        title="Delete document"
+                        title={UI.deleteDoc}
                         onClick={() => void deleteDocument(d.id, d.title)}
                       >
                         <Trash2 size={13} />
                       </button>
                     </div>
                   ))}
-                  <button className="sidebar-row sidebar-doc sidebar-new" title="New (Shift-click to open it next to the others)" onClick={(e) => newDocument(m.type, !e.shiftKey)}>
-                    <Plus size={13} /> <span>New</span>
+                  <button className="sidebar-row sidebar-doc sidebar-new" title={UI.newHint} onClick={(e) => newDocument(m.type, !e.shiftKey)}>
+                    <Plus size={13} /> <span>{UI.new}</span>
                   </button>
                 </div>
               )}
@@ -251,25 +254,25 @@ export function Sidebar() {
   }
 
   return (
-    <nav className={`sidebar${collapsed ? ' collapsed' : ''}`} aria-label="Components">
+    <nav className={`sidebar${collapsed ? ' collapsed' : ''}`} aria-label={UI.tools}>
       <div className="sidebar-top">
         <div className="sidebar-top-split">
-          <button className="sidebar-row" onClick={() => void backToProjects()} title="Back to projects">
+          <button className="sidebar-row" onClick={() => void backToProjects()} title={UI.backToProjects}>
             <House size={16} />
-            {!collapsed && <span>Projects</span>}
+            {!collapsed && <span>{UI.projects}</span>}
           </button>
           {/* Arrange mode without a keyboard (same as Esc): tablets, and anyone who prefers a button. */}
           <button
             className={`sidebar-row sidebar-arrange${layoutMode ? ' on' : ''}`}
             data-tour="arrange"
             onClick={() => useAppStore.getState().setLayoutMode(!layoutMode)}
-            title={layoutMode ? 'Done arranging (Esc)' : 'Arrange tools: move, swap and close them (Esc)'}
-            aria-label={layoutMode ? 'Done arranging' : 'Arrange tools'}
+            title={layoutMode ? UI.doneArrangingHint : UI.arrangeHint}
+            aria-label={layoutMode ? UI.doneArranging : UI.arrange}
             aria-pressed={layoutMode}
           >
             <LayoutDashboard size={16} />
           </button>
-          <button className="sidebar-row sidebar-arrange" onClick={openToolMap} title={`Tool map: all tools and their links${mapKey ? ` (${formatCombo(mapKey)})` : ''}`} aria-label="Tool map" {...keyHint(mapKey)}>
+          <button className="sidebar-row sidebar-arrange" onClick={openToolMap} title={UI.toolMapHint(mapKey ? formatCombo(mapKey) : '')} aria-label={UI.toolMap} {...keyHint(mapKey)}>
             <Network size={16} />
           </button>
         </div>
@@ -282,8 +285,8 @@ export function Sidebar() {
           <Search size={14} />
           <input
             className="input"
-            placeholder="Search tools and documents"
-            aria-label="Search tools and documents"
+            placeholder={UI.search}
+            aria-label={UI.search}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => e.key === 'Escape' && (e.preventDefault(), setSearch(''))}
@@ -291,7 +294,7 @@ export function Sidebar() {
         </label>
       )}
       <div className="sidebar-list" data-tour="sidebar-list">
-        {q && enabled.length === 0 && <div className="sidebar-menu-note">Nothing matches.</div>}
+        {q && enabled.length === 0 && <div className="sidebar-menu-note">{UI.nothing}</div>}
         {topTools.map(renderTool)}
         {shownFolders.map(({ folder: f, tools }) => (
           <div key={f.id} className="sidebar-folder" style={f.color ? ({ ['--tool-color' as string]: f.color } as React.CSSProperties) : undefined}>
@@ -313,7 +316,7 @@ export function Sidebar() {
             >
               <button
                 className="sidebar-row"
-                title={`${f.name} (right-click to rename, colour or remove; drop tools here)`}
+                title={UI.folderHint(f.name)}
                 onClick={() => setFolders(folders.map((x) => (x.id === f.id ? { ...x, collapsed: !x.collapsed } : x)))}
                 onContextMenu={(e) => {
                   e.preventDefault()
@@ -328,9 +331,9 @@ export function Sidebar() {
           </div>
         ))}
         {restTools.map(renderTool)}
-        <button className="sidebar-row" title="Add tool" data-tour="add-component" onClick={openAdd}>
+        <button className="sidebar-row" title={UI.addTool} data-tour="add-component" onClick={openAdd}>
           <Plus size={16} />
-          {!collapsed && <span>Add tool</span>}
+          {!collapsed && <span>{UI.addTool}</span>}
         </button>
         {addOpen && (
           <div className="menu-backdrop" onMouseDown={() => setAddOpen(null)}>
@@ -340,22 +343,22 @@ export function Sidebar() {
       </div>
 
       <div className="sidebar-bottom">
-        <button className="sidebar-row" title={moreOpen ? 'Show fewer buttons' : 'Show all buttons'} aria-expanded={moreOpen} onClick={toggleMore}>
+        <button className="sidebar-row" title={moreOpen ? UI.fewer : UI.allButtons} aria-expanded={moreOpen} onClick={toggleMore}>
           {moreOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-          {!collapsed && <span>{moreOpen ? 'Show less' : 'Show more'}</span>}
+          {!collapsed && <span>{moreOpen ? UI.showLess : UI.showMore}</span>}
         </button>
         {toolMenu && (
           <div className="menu-backdrop" onMouseDown={() => setToolMenu(null)} onContextMenu={(e) => e.preventDefault()}>
             <div className="menu" style={menuAt(toolMenu.x, toolMenu.y)} onMouseDown={(e) => e.stopPropagation()}>
-              <div className="sidebar-menu-label">Colour</div>
-              <div className="sidebar-swatches" aria-label="Colour">
+              <div className="sidebar-menu-label">{UI.colour}</div>
+              <div className="sidebar-swatches" aria-label={UI.colour}>
                 {TOOL_COLORS.map((c) => (
                   <button
                     key={c ?? 'none'}
                     className={`sidebar-swatch${(toolColors[toolMenu.manifest.type] ?? null) === c ? ' on' : ''}`}
                     style={{ background: c ?? 'transparent' }}
-                    title={c ? 'Colour' : 'No colour'}
-                    aria-label={c ? `Colour ${c}` : 'No colour'}
+                    title={c ? UI.colour : UI.noColour}
+                    aria-label={c ? UI.colourOf(c) : UI.noColour}
                     onClick={() => {
                       const next = { ...toolColors }
                       if (c) next[toolMenu.manifest.type] = c
@@ -370,13 +373,13 @@ export function Sidebar() {
                 .filter((f) => !f.tools.includes(toolMenu.manifest.type))
                 .map((f) => (
                   <button key={f.id} onClick={() => (intoFolder(toolMenu.manifest.type, f.id), setToolMenu(null))}>
-                    Put in folder “{f.name}”
+                    {UI.putIn(f.name)}
                   </button>
                 ))}
-              {folderOf(toolMenu.manifest.type) && <button onClick={() => (intoFolder(toolMenu.manifest.type, null), setToolMenu(null))}>Take out of the folder</button>}
-              <button onClick={() => (void newFolder(toolMenu.manifest.type), setToolMenu(null))}>Put in a new folder…</button>
+              {folderOf(toolMenu.manifest.type) && <button onClick={() => (intoFolder(toolMenu.manifest.type, null), setToolMenu(null))}>{UI.takeOut}</button>}
+              <button onClick={() => (void newFolder(toolMenu.manifest.type), setToolMenu(null))}>{UI.putInNew}</button>
               <button className="danger" onClick={() => void closeTool(toolMenu.manifest)}>
-                Close tool
+                {UI.closeTool}
               </button>
             </div>
           </div>
@@ -388,23 +391,23 @@ export function Sidebar() {
                 onClick={async () => {
                   const d = docMenu
                   setDocMenu(null)
-                  const title = await promptDialog('Rename', d.title)
+                  const title = await promptDialog(UI.rename, d.title)
                   if (title?.trim()) useProjectStore.getState().renameDocument(d.id, title.trim())
                 }}
               >
-                Rename
+                {UI.rename}
               </button>
               <button
                 onClick={async () => {
                   const d = docMenu
                   setDocMenu(null)
                   await flushDocument(d.type, d.id)
-                  const copy = useProjectStore.getState().addDocument(d.type, `${d.title} (copy)`)
+                  const copy = useProjectStore.getState().addDocument(d.type, UI.copyOf(d.title))
                   await copyDocument(d.type, d.id, copy.id)
                   void replaceWithComponent(d.type, copy.id)
                 }}
               >
-                Duplicate
+                {UI.duplicate}
               </button>
               <button
                 className="danger"
@@ -414,7 +417,7 @@ export function Sidebar() {
                   void deleteDocument(d.id, d.title)
                 }}
               >
-                Delete
+                {UI.delete}
               </button>
             </div>
           </div>
@@ -422,13 +425,13 @@ export function Sidebar() {
         {folderMenu && (
           <div className="menu-backdrop" onMouseDown={() => setFolderMenu(null)} onContextMenu={(e) => e.preventDefault()}>
             <div className="menu" style={menuAt(folderMenu.x, folderMenu.y)} onMouseDown={(e) => e.stopPropagation()}>
-              <div className="sidebar-swatches" aria-label="Folder colour">
+              <div className="sidebar-swatches" aria-label={UI.folderColour}>
                 {TOOL_COLORS.map((c) => (
                   <button
                     key={c ?? 'none'}
                     className="sidebar-swatch"
                     style={{ background: c ?? 'transparent' }}
-                    aria-label={c ? `Colour ${c}` : 'No colour'}
+                    aria-label={c ? UI.colourOf(c) : UI.noColour}
                     onClick={() => (setFolders(folders.map((f) => (f.id === folderMenu.id ? { ...f, color: c } : f))), setFolderMenu(null))}
                   />
                 ))}
@@ -437,21 +440,21 @@ export function Sidebar() {
                 onClick={async () => {
                   const f = folders.find((x) => x.id === folderMenu.id)
                   setFolderMenu(null)
-                  const name = f && (await promptDialog('Rename folder', f.name))
+                  const name = f && (await promptDialog(UI.renameFolder, f.name))
                   if (f && name?.trim()) setFolders(folders.map((x) => (x.id === f.id ? { ...x, name: name.trim() } : x)))
                 }}
               >
-                Rename
+                {UI.rename}
               </button>
               <button className="danger" onClick={() => (setFolders(folders.filter((f) => f.id !== folderMenu.id)), setFolderMenu(null))}>
-                Remove folder (the tools stay)
+                {UI.removeFolder}
               </button>
             </div>
           </div>
         )}
-        <button className="sidebar-row" title="Work together" data-tour="share" onClick={() => setShareOpen(true)}>
+        <button className="sidebar-row" title={UI.workTogether} data-tour="share" onClick={() => setShareOpen(true)}>
           <Users size={16} />
-          {!collapsed && <span>Work together</span>}
+          {!collapsed && <span>{UI.workTogether}</span>}
           {!collapsed && <PresenceDots />}
         </button>
         {shareOpen && <ShareDialog onClose={() => setShareOpen(false)} />}
@@ -460,40 +463,40 @@ export function Sidebar() {
         {restoring && <RestoreToolDialog manifest={restoring} onDone={(c) => void finishRestore(c)} />}
         {moreOpen && (
           <>
-            <button className="sidebar-row" title="Project look" data-tour="project-look" onClick={() => setThemeOpen(true)}>
+            <button className="sidebar-row" title={UI.projectLook} data-tour="project-look" onClick={() => setThemeOpen(true)}>
               <Palette size={16} />
-              {!collapsed && <span>Project look</span>}
+              {!collapsed && <span>{UI.projectLook}</span>}
             </button>
             {themeOpen && <ProjectThemeDialog onClose={() => setThemeOpen(false)} />}
-            <button className="sidebar-row" title="Rarities: colors, borders, icons and ratings" onClick={openRarities}>
+            <button className="sidebar-row" title={UI.raritiesHint} onClick={openRarities}>
               <Gem size={16} />
-              {!collapsed && <span>Rarities</span>}
+              {!collapsed && <span>{UI.rarities}</span>}
             </button>
-            <button className="sidebar-row" title="Design Book: export your game design document" onClick={openDesignBook}>
+            <button className="sidebar-row" title={UI.designBookHint} onClick={openDesignBook}>
               <BookOpen size={16} />
-              {!collapsed && <span>Design Book</span>}
+              {!collapsed && <span>{UI.designBook}</span>}
             </button>
-            <button className="sidebar-row" title="Export your data to Godot, Unity or Unreal" onClick={() => useEngineExport.setState({ open: true })}>
+            <button className="sidebar-row" title={UI.engineHint} onClick={() => useEngineExport.setState({ open: true })}>
               <Boxes size={16} />
-              {!collapsed && <span>Engine export</span>}
+              {!collapsed && <span>{UI.engineExport}</span>}
             </button>
-            <button className="sidebar-row" title="Settings" onClick={openSettings}>
+            <button className="sidebar-row" title={UI.settings} onClick={openSettings}>
               <Settings size={16} />
-              {!collapsed && <span>Settings</span>}
+              {!collapsed && <span>{UI.settings}</span>}
             </button>
           </>
         )}
-        <button className="sidebar-row" title="Help" data-tour="help" onClick={() => useHelp.getState().openReport()}>
+        <button className="sidebar-row" title={UI.help} data-tour="help" onClick={() => useHelp.getState().openReport()}>
           <CircleHelp size={16} />
-          {!collapsed && <span>Help</span>}
+          {!collapsed && <span>{UI.help}</span>}
         </button>
         <button
           className="sidebar-row"
-          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          title={collapsed ? UI.expandSidebar : UI.collapseSidebar}
           onClick={() => updateMeta({ sidebarCollapsed: !collapsed })}
         >
           {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
-          {!collapsed && <span>Collapse</span>}
+          {!collapsed && <span>{UI.collapse}</span>}
         </button>
       </div>
     </nav>
@@ -503,14 +506,15 @@ export function Sidebar() {
 
 /** Back and forward through jumps between entries and tools (Alt+Left / Alt+Right). */
 function JumpButtons() {
+  useLang() // texts follow a language switch
   const canBack = useJumpHistory((h) => h.back.length > 0)
   const canForward = useJumpHistory((h) => h.forward.length > 0)
   return (
     <div className="sidebar-jump">
-      <button className="icon-btn" title="Back (Alt+Left)" aria-label="Back" disabled={!canBack} onClick={jumpBack}>
+      <button className="icon-btn" title={UI.backHint} aria-label={UI.back} disabled={!canBack} onClick={jumpBack}>
         <ArrowLeft size={15} />
       </button>
-      <button className="icon-btn" title="Forward (Alt+Right)" aria-label="Forward" disabled={!canForward} onClick={jumpForward}>
+      <button className="icon-btn" title={UI.forwardHint} aria-label={UI.forward} disabled={!canForward} onClick={jumpForward}>
         <ArrowRight size={15} />
       </button>
     </div>
@@ -519,10 +523,11 @@ function JumpButtons() {
 
 /** The Add tool menu, with a search field: type to filter by name or description, Enter adds the first match. */
 function AddToolMenu({ style, available, onAdd, onClose }: { style: React.CSSProperties; available: ComponentManifest[]; onAdd(m: ComponentManifest): void; onClose(): void }) {
+  useLang() // texts follow a language switch
   const [query, setQuery] = useState('')
   const q = query.trim().toLowerCase()
   const offered = available.filter((m) => !MOVED_TOOLS[m.type])
-  const matches = (m: ComponentManifest) => `${m.name} ${m.description} ${TOOL_INFO[m.type]?.useWhen ?? ''}`.toLowerCase().includes(q)
+  const matches = (m: ComponentManifest) => `${m.name} ${m.description} ${toolUseWhen(m.type) ?? ''}`.toLowerCase().includes(q)
   const groups = TOOL_GROUPS.map((g) => ({ ...g, tools: offered.filter((m) => toolGroup(m.type) === g.id && (!q || matches(m))) })).filter((g) => g.tools.length)
   const shown = groups.flatMap((g) => g.tools)
   const moved = q ? available.filter((m) => MOVED_TOOLS[m.type] && m.name.toLowerCase().includes(q)) : []
@@ -531,8 +536,8 @@ function AddToolMenu({ style, available, onAdd, onClose }: { style: React.CSSPro
       {offered.length > 0 && (
         <input
           className="input sidebar-add-search"
-          placeholder="Search tools…"
-          aria-label="Search tools"
+          placeholder={UI.searchTools}
+          aria-label={UI.searchToolsLabel}
           autoFocus
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -546,23 +551,23 @@ function AddToolMenu({ style, available, onAdd, onClose }: { style: React.CSSPro
         />
       )}
       {groups.map((g) => (
-        <div key={g.id} className="sidebar-add-group" role="group" aria-label={g.name}>
-          <div className="sidebar-add-heading">{g.name}</div>
+        <div key={g.id} className="sidebar-add-group" role="group" aria-label={groupName(g.id, g.name)}>
+          <div className="sidebar-add-heading">{groupName(g.id, g.name)}</div>
           {g.tools.map((m) => (
             <button key={m.type} title={m.description} onClick={() => onAdd(m)}>
               <span>{m.name}</span>
-              {TOOL_INFO[m.type] && <span className="sidebar-add-when">for {TOOL_INFO[m.type]!.useWhen}</span>}
+              {toolUseWhen(m.type) && <span className="sidebar-add-when">{UI.forWhen(toolUseWhen(m.type)!)}</span>}
             </button>
           ))}
         </div>
       ))}
       {moved.map((m) => (
         <div key={m.type} className="sidebar-menu-note">
-          {m.name} moved: use {MOVED_TOOLS[m.type]}. Projects that have it keep it.
+          {UI.moved(m.name, MOVED_TOOLS[m.type]!)}
         </div>
       ))}
-      {offered.length === 0 && <div className="sidebar-menu-note">Every tool is already added.</div>}
-      {offered.length > 0 && shown.length === 0 && moved.length === 0 && <div className="sidebar-menu-note">No tool matches.</div>}
+      {offered.length === 0 && <div className="sidebar-menu-note">{UI.allAdded}</div>}
+      {offered.length > 0 && shown.length === 0 && moved.length === 0 && <div className="sidebar-menu-note">{UI.noMatch}</div>}
     </div>
   )
 }

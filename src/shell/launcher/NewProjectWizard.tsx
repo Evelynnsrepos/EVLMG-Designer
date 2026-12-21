@@ -6,12 +6,15 @@ import { defaultProjectsDir } from '@/core/project'
 import { allManifests } from '@/core/registry'
 import { useAppStore, useProjectStore, useSettings } from '@/core/state'
 import { promptDialog } from '@/shared/dialogs'
+import { useLang } from '@/shared/i18n'
+import { UI } from './launcherText'
 import { applyTemplate, presetTemplate, TEMPLATES, type Template } from './templates'
 import { shownTool } from '../editor/optionalTools'
 import './launcher.css'
 
 /** Three-step new project flow (spec 5, NP-1..NP-6). */
 export function NewProjectWizard() {
+  useLang() // texts follow a language switch
   const [step, setStep] = useState(0)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
@@ -32,7 +35,7 @@ export function NewProjectWizard() {
   const shownManifests = manifests.filter((m) => matches(`${m.name} ${m.description}`))
 
   const saveAsPreset = async () => {
-    const presetName = (await promptDialog('Name for this preset', name.trim() ? `${name.trim()} tools` : ''))?.trim()
+    const presetName = (await promptDialog(UI.presetName, name.trim() ? UI.presetDefault(name.trim()) : ''))?.trim()
     if (!presetName) return
     const settings = useSettings.getState()
     settings.update({ projectPresets: [...settings.projectPresets, { id: newId(), name: presetName, description: description.trim(), components, tasks: [] }] })
@@ -75,7 +78,7 @@ export function NewProjectWizard() {
           next()
         }}
       >
-        <div className="wizard-steps" aria-label={`Step ${step + 1} of 3`}>
+        <div className="wizard-steps" aria-label={UI.step(step + 1)}>
           {[0, 1, 2].map((i) => (
             <span key={i} className={i <= step ? 'done' : ''} />
           ))}
@@ -83,20 +86,20 @@ export function NewProjectWizard() {
 
         {step === 0 && (
           <>
-            <h2>Name your project</h2>
-            <input className="input" autoFocus placeholder="My Game" value={name} onChange={(e) => setName(e.target.value)} />
+            <h2>{UI.nameTitle}</h2>
+            <input className="input" autoFocus placeholder={UI.namePlaceholder} value={name} onChange={(e) => setName(e.target.value)} />
             <div className="location-row">
-              <span>Saved in</span>
+              <span>{UI.savedIn}</span>
               <code title={location}>{location}</code>
               <button
                 type="button"
                 className="btn btn-ghost"
                 onClick={async () => {
-                  const picked = await getFs().pickFolder('Choose where to save the project')
+                  const picked = await getFs().pickFolder(UI.chooseWhere)
                   if (picked) setLocation(picked)
                 }}
               >
-                Change…
+                {UI.change}
               </button>
             </div>
           </>
@@ -104,21 +107,21 @@ export function NewProjectWizard() {
 
         {step === 1 && (
           <>
-            <h2>Short description</h2>
-            <p className="muted">Optional. Shown on the project card.</p>
+            <h2>{UI.descTitle}</h2>
+            <p className="muted">{UI.descHint}</p>
             <textarea className="input" autoFocus rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
           </>
         )}
 
         {step === 2 && (
           <>
-            <h2>Which tools does this project need?</h2>
-            <p className="muted">Start from a preset (a genre, or just writing, drawing or worldbuilding) or pick tools yourself. You can add more later from the sidebar.</p>
+            <h2>{UI.toolsTitle}</h2>
+            <p className="muted">{UI.toolsHint}</p>
             <label className="launcher-search">
               <Search size={15} />
-              <input className="input" type="search" placeholder="Search presets and tools" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()} />
+              <input className="input" type="search" placeholder={UI.searchTools} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()} />
             </label>
-            {words.length > 0 && shownTemplates.length + shownManifests.length === 0 && <p className="muted">Nothing matches "{query}".</p>}
+            {words.length > 0 && shownTemplates.length + shownManifests.length === 0 && <p className="muted">{UI.nothingMatches(query)}</p>}
             <div className="template-row">
               {shownTemplates.map((t) => (
                 <button
@@ -135,7 +138,7 @@ export function NewProjectWizard() {
                 </button>
               ))}
             </div>
-            {template && !template.id.startsWith('custom:') && <p className="muted">{template.description} The vision page starts with the genre and suggested pillars, and the task board with first steps.</p>}
+            {template && !template.id.startsWith('custom:') && <p className="muted">{template.description} {UI.genreNote}</p>}
             {template?.id.startsWith('custom:') && template.description && <p className="muted">{template.description}</p>}
             <div className="component-checklist">
               {shownManifests.map((m) => (
@@ -154,15 +157,15 @@ export function NewProjectWizard() {
             </div>
             <div>
               <button type="button" className="btn btn-ghost" onClick={() => setComponents(manifests.map((m) => m.type))}>
-                Select all
+                {UI.selectAll}
               </button>
               <button type="button" className="btn btn-ghost" onClick={() => setComponents([])}>
-                Clear
+                {UI.clear}
               </button>
-              <button type="button" className="btn btn-ghost" disabled={!components.length} title="Keep these tools as a preset for your next projects (Settings, Project presets)" onClick={() => void saveAsPreset()}>
-                Save as preset…
+              <button type="button" className="btn btn-ghost" disabled={!components.length} title={UI.presetHint} onClick={() => void saveAsPreset()}>
+                {UI.savePreset}
               </button>
-              {saved && <span className="muted"> Saved "{saved}".</span>}
+              {saved && <span className="muted"> {UI.saved(saved)}</span>}
             </div>
           </>
         )}
@@ -171,16 +174,16 @@ export function NewProjectWizard() {
 
         <div className="wizard-footer">
           <button type="button" className="btn btn-ghost" onClick={cancel}>
-            Cancel
+            {UI.cancel}
           </button>
           <div style={{ display: 'flex', gap: 8 }}>
             {step > 0 && (
               <button type="button" className="btn" onClick={() => setStep(step - 1)}>
-                Back
+                {UI.back}
               </button>
             )}
             <button type="submit" className="btn btn-primary" disabled={!canNext || busy}>
-              {step < 2 ? 'Next' : busy ? 'Creating…' : 'Create project'}
+              {step < 2 ? UI.next : busy ? UI.creating : UI.create}
             </button>
           </div>
         </div>
