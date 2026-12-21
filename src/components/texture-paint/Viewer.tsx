@@ -1,3 +1,4 @@
+// Texture Paint's 3D view: the model with the live texture and channels, painting on it, and the GLB export.
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -6,14 +7,20 @@ import { meshesOf, parseModel } from '@/shared/model3d'
 import { jumpedSeam, uvFlipped, uvToPixel } from './model'
 import { penData } from '@/shared/sketch/pen'
 import { useInputSettings } from '@/shared/sketch/inputSettings'
+import { copyCanvas, normalCanvas } from './channels'
+
+/** Channel pictures besides colour (each missing until the channel is added). */
+export type ChannelMaps = Partial<Record<'roughness' | 'metal' | 'height', HTMLCanvasElement>>
 
 /** What the 3D view needs from the texture side. */
 export interface PaintTarget {
   size: { width: number; height: number }
   /** Bumps whenever the texture changed. */
   version(): number
-  /** The flattened texture. */
+  /** The flattened colour texture. */
   texture(): HTMLCanvasElement
+  /** Roughness, metal and height pictures, for the look of the model and the export. */
+  maps(): ChannelMaps
   down(p: { x: number; y: number; pressure: number }, time: number): boolean
   move(p: { x: number; y: number; pressure: number }, time: number): void
   up(): void
@@ -50,7 +57,7 @@ export function Viewer({ bytes, path, target, onOriginal, onModel, filling, onFi
   useEffect(() => {
     live.current = { target, onOriginal, onModel, filling, onFillAt }
   })
-  const scene = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; texture: THREE.CanvasTexture; model: THREE.Object3D | null } | null>(null)
+  const scene = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; texture: THREE.CanvasTexture; material: THREE.MeshStandardMaterial; maps: Map<string, THREE.CanvasTexture>; model: THREE.Object3D | null } | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   // Renderer, camera, lights and the paint input, once.
@@ -84,7 +91,8 @@ export function Viewer({ bytes, path, target, onOriginal, onModel, filling, onFi
       texture.minFilter = THREE.NearestFilter
       texture.generateMipmaps = false
     }
-    scene.current = { renderer, scene: s, camera, controls, texture, model: null }
+    const material = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.85, metalness: 0 })
+    scene.current = { renderer, scene: s, camera, controls, texture, material, maps: new Map(), model: null }
 
     const size = () => {
       const w = el.clientWidth || 1
@@ -161,6 +169,7 @@ export function Viewer({ bytes, path, target, onOriginal, onModel, filling, onFi
         version = v
         texture.image = live.current.target.texture()
         texture.needsUpdate = true
+        applyMaps(material, scene.current!.maps, live.current.target.maps(), texture)
       }
       controls.update()
       renderer.render(s, camera)
@@ -189,7 +198,8 @@ export function Viewer({ bytes, path, target, onOriginal, onModel, filling, onFi
         if (sc.model) sc.scene.remove(sc.model)
         sc.texture.flipY = uvFlipped(path)
         sc.texture.needsUpdate = true
-        const material = new THREE.MeshStandardMaterial({ map: sc.texture, roughness: 0.85, metalness: 0 })
+        const material = sc.material
+        for (const t of sc.maps.values()) t.flipY = sc.texture.flipY
         const meshes = meshesOf(object)
         const materials = meshes.map((m) => m.material)
         if (!meshes.some((m) => m.geometry.getAttribute('uv'))) setError('This model has no UV layout, so it cannot hold a texture. Unwrap it in your 3D program first (in Blender: UV > Smart UV Project), then import it again.')
@@ -261,9 +271,10 @@ export function Viewer({ bytes, path, target, onOriginal, onModel, filling, onFi
       const map = new THREE.CanvasTexture(copy)
       map.flipY = uvFlipped(path)
       map.colorSpace = THREE.SRGBColorSpace
+      const material = exportMaterial(map, target.maps(), map.flipY)
       const out = m.clone(true)
       out.position.set(0, 0, 0)
-      for (const mesh of meshesOf(out)) mesh.material = new THREE.MeshStandardMaterial({ map, roughness: 0.85, metalness: 0 })
+      for (const mesh of meshesOf(out)) mesh.material = material
       const result = await new GLTFExporter().parseAsync(out, { binary: true })
       return result as ArrayBuffer
     },
@@ -274,4 +285,41 @@ export function Viewer({ bytes, path, target, onOriginal, onModel, filling, onFi
       {error && <p className="tp-error">{error}</p>}
     </div>
   )
+}
+
+/** Put the channel pictures on the 3D view's material (one texture per channel, kept and refreshed). */
+function applyMaps(material: THREE.MeshStandardMaterial, kept: Map<string, THREE.CanvasTexture>, maps: ChannelMaps, color: THREE.CanvasTexture) {
+  const tex = (key: string, img: HTMLCanvasElement) => {
+    let t = kept.get(key)
+    if (!t) {
+      t = new THREE.CanvasTexture(img)
+      t.flipY = color.flipY
+      t.magFilter = color.magFilter
+      t.minFilter = color.minFilter
+      t.generateMipmaps = color.generateMipmaps
+      kept.set(key, t)
+    }
+    t.image = img
+    t.needsUpdate = true
+    return t
+  }
+  // Greys work for both: three reads roughness from green and metal from blue.
+  material.roughnessMap = maps.roughness ? tex('roughness', maps.roughness) : null
+  material.roughness = maps.roughness ? 1 : 0.85
+  material.metalnessMap = maps.metal ? tex('metal', maps.metal) : null
+  material.metalness = maps.metal ? 1 : 0
+  // Height shows as bumps while painting (cheap); the export turns it into a normal map.
+  material.bumpMap = maps.height ? tex('height', maps.height) : null
+  material.bumpScale = 4
+  material.needsUpdate = true
+}
+
+/** The exported material: colour, roughness + metal (packed into one texture by the exporter) and a normal map from height. */
+function exportMaterial(map: THREE.Texture, maps: ChannelMaps, flipY: boolean): THREE.MeshStandardMaterial {
+  const tex = (c: HTMLCanvasElement) => Object.assign(new THREE.CanvasTexture(c), { flipY })
+  const m = new THREE.MeshStandardMaterial({ map, roughness: 0.85, metalness: 0 })
+  if (maps.roughness) Object.assign(m, { roughnessMap: tex(copyCanvas(maps.roughness)), roughness: 1 })
+  if (maps.metal) Object.assign(m, { metalnessMap: tex(copyCanvas(maps.metal)), metalness: 1 })
+  if (maps.height) m.normalMap = tex(normalCanvas(copyCanvas(maps.height)))
+  return m
 }

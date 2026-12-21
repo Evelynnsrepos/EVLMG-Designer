@@ -1,11 +1,13 @@
+// Texture Paint's document: the model, its texture size and the colour layers (other channels: channels.ts).
 import { createSketchDoc, type SketchDoc } from '@/shared/sketch'
+import type { ChannelFields } from './channels'
 
 /**
  * Texture Paint (v0.14): a 3D model and its texture. The texture is a Draw document (layers,
  * brushes, undo), so everything Draw can do works on it; the model file lives in the project's
  * assets/models/ folder.
  */
-export interface TexturePaintDoc extends SketchDoc {
+export interface TexturePaintDoc extends SketchDoc, ChannelFields {
   started: boolean
   /** Project-relative path of the model file (.glb, .obj or .fbx); null before one is chosen. */
   model: string | null

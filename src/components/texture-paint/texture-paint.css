@@ -111,3 +111,47 @@
   align-items: center;
   gap: 6px;
 }
+/* Channel tabs over the texture editor. */
+.tp-right > .tp-channels {
+  flex: none;
+}
+.tp-channels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+}
+.tp-channel {
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 2px 10px;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+.tp-channel.is-on {
+  border-color: var(--accent);
+  background: var(--bg-hover, rgba(127, 127, 127, 0.15));
+}
+.tp-channel.is-missing {
+  color: var(--text-muted);
+}
+.tp-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--text);
+}
+.tp-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+}
+.tp-material .is-on {
+  outline: 1px solid var(--accent);
+}
