@@ -1,3 +1,4 @@
+// Level Layout's tileset panel: the library, the picked tileset's picture, stamps, scatter details and terrain marks.
 import { accentNow } from '@/shared/canvas/theme'
 import { ChevronDown, ChevronRight, Grid2x2, Grid3x3, ImagePlus, PanelBottom, PictureInPicture2, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -5,6 +6,7 @@ import { postIntent } from '@/core/state'
 import { openComponent } from '@/shell/editor/actions'
 import type { TileImage } from './images'
 import { tileRect, type Stamp, type Tileset } from './model'
+import { GRID_BITS, modeBits, type Terrain } from './terrain'
 import { zoomOf } from '@/shared/zoom'
 
 const COLORS: (string | undefined)[] = [undefined, '#e03131', '#f08c00', '#f5b301', '#2f9e44', '#0c8599', '#1971c2', '#7048e8', '#c2255c']
@@ -21,6 +23,8 @@ interface Props {
   onRemove(t: Tileset): void
   /** 0.23.4: while Scatter is picked, a click or drag adds the tiles to the scatter set instead of picking a stamp. */
   scatter?: { pieces: Stamp[]; onPick(s: Stamp): void }
+  /** While Auto-tile is picked: the terrain whose marks are shown and changed on its tileset's tiles. */
+  terrain?: { t: Terrain; onChange(tiles: Record<string, number>): void }
 }
 
 /**
@@ -36,7 +40,7 @@ export function TilesetDock(p: Props) {
   const [sort, setSort] = useState<'name' | 'added'>('name')
   const [closed, setClosed] = useState<Record<string, boolean>>({})
   const [openId, setOpenId] = useState<string | null>(null)
-  const current = p.sets.find((t) => t.id === openId) ?? p.sets.find((t) => t.id === p.stamp?.set) ?? p.sets[0]
+  const current = (p.terrain && p.sets.find((t) => t.id === p.terrain!.t.set)) || (p.sets.find((t) => t.id === openId) ?? p.sets.find((t) => t.id === p.stamp?.set) ?? p.sets[0])
 
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -140,7 +144,9 @@ export function TilesetDock(p: Props) {
                 <Trash2 size={14} />
               </button>
             </div>
-            {p.scatter ? (
+            {p.terrain ? (
+              <p className="muted lv-solid">Marking {p.terrain.t.name}: click the middle of a tile to add it to the terrain, then its edges where the terrain goes on. Drag to mark several.</p>
+            ) : p.scatter ? (
               <p className="muted lv-solid">Click a tile to add it to the scatter set, or drag over several to add them as one group.</p>
             ) : (
               p.stamp?.set === current.id && <SolidCheck set={current} stamp={p.stamp} change={p.change} />
@@ -153,6 +159,7 @@ export function TilesetDock(p: Props) {
               onStamp={p.onStamp}
               pieces={p.scatter?.pieces.filter((s) => s.set === current.id)}
               onPick={p.scatter?.onPick}
+              terrain={p.terrain}
             />
           </div>
         )}
@@ -178,11 +185,14 @@ function SolidCheck({ set, stamp, change }: { set: Tileset; stamp: Stamp; change
  * The tileset picture with its grid; click a tile, or drag over several to paint them as one stamp.
  * With `onPick` (0.23.4, Scatter) the block is handed over once the mouse is let go, and the scatter set's details are outlined.
  */
-function Atlas({ set, image, stamp, onStamp, pieces, onPick }: { set: Tileset; image?: TileImage; stamp: Stamp | null; onStamp(s: Stamp): void; pieces?: Stamp[]; onPick?(s: Stamp): void }) {
+function Atlas({ set, image, stamp, onStamp, pieces, onPick, terrain }: { set: Tileset; image?: TileImage; stamp: Stamp | null; onStamp(s: Stamp): void; pieces?: Stamp[]; onPick?(s: Stamp): void; terrain?: Props['terrain'] }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [zoom, setZoom] = useState(() => Math.max(1, Math.min(4, Math.floor(48 / set.tileSize) || 1)))
   const [drag, setDrag] = useState<{ col: number; row: number } | null>(null)
   const [pending, setPending] = useState<Stamp | null>(null)
+  // Terrain marks being dragged over, and whether the drag sets or clears them; saved when the mouse is let go.
+  const [marks, setMarks] = useState<{ tiles: Record<string, number>; on: boolean } | null>(null)
+  const tMarks = marks?.tiles ?? terrain?.t.tiles
 
   useEffect(() => {
     const c = canvas.current
@@ -214,10 +224,33 @@ function Atlas({ set, image, stamp, onStamp, pieces, onPick }: { set: Tileset; i
       g.strokeStyle = color
       g.strokeRect(a.x, a.y, b.x + b.size - a.x, b.y + b.h - a.y)
     }
+    if (terrain && tMarks) {
+      const usable = modeBits(terrain.t.mode)
+      for (let row = 0; row < set.rows; row++)
+        for (let col = 0; col < set.columns; col++) {
+          const r = tileRect(set, col, row)
+          const bits = tMarks[`${col}:${row}`] ?? 0
+          const w = r.size / 3
+          const h = r.h / 3
+          GRID_BITS.forEach((line, j) =>
+            line.forEach((bit, i) => {
+              if (!(usable & bit)) return
+              if (bits & bit) {
+                g.fillStyle = terrain.t.color
+                g.globalAlpha = 0.6
+                g.fillRect(r.x + i * w, r.y + j * h, w, h)
+                g.globalAlpha = 1
+              }
+              g.strokeStyle = 'rgba(255, 255, 255, 0.25)'
+              g.strokeRect(r.x + i * w, r.y + j * h, w, h)
+            }),
+          )
+        }
+    }
     for (const s of pieces ?? []) outline(s, '#f5a623')
     const picked = pending ?? stamp
     if (picked) outline(picked, accentNow())
-  }, [set, image, zoom, stamp, pieces, pending])
+  }, [set, image, zoom, stamp, pieces, pending, terrain, tMarks])
 
   const tileAt = (e: React.PointerEvent) => {
     const r = canvas.current!.getBoundingClientRect()
@@ -225,6 +258,23 @@ function Atlas({ set, image, stamp, onStamp, pieces, onPick }: { set: Tileset; i
     const py = ((e.clientY - r.top) / r.height) * set.height - (set.margin ?? 0)
     const sp = set.spacing ?? 0
     return { col: Math.max(0, Math.min(set.columns - 1, Math.floor(px / (set.tileSize + sp)))), row: Math.max(0, Math.min(set.rows - 1, Math.floor(py / ((set.tileHeight ?? set.tileSize) + sp)))) }
+  }
+  /** The terrain bit under the pointer: which third of the tile, across and down. */
+  const markAt = (e: React.PointerEvent) => {
+    const t = tileAt(e)
+    const r = canvas.current!.getBoundingClientRect()
+    const rect = tileRect(set, t.col, t.row)
+    const fx = (((e.clientX - r.left) / r.width) * set.width - rect.x) / rect.size
+    const fy = (((e.clientY - r.top) / r.height) * set.height - rect.y) / rect.h
+    const bit = GRID_BITS[Math.max(0, Math.min(2, Math.floor(fy * 3)))][Math.max(0, Math.min(2, Math.floor(fx * 3)))]
+    return { key: `${t.col}:${t.row}`, bit: terrain && modeBits(terrain.t.mode) & bit ? bit : 0 }
+  }
+  const mark = (tiles: Record<string, number>, key: string, bit: number, on: boolean) => {
+    const v = on ? (tiles[key] ?? 0) | bit : (tiles[key] ?? 0) & ~bit
+    const next = { ...tiles }
+    if (v) next[key] = v
+    else delete next[key]
+    return next
   }
   const block = (a: { col: number; row: number }, b: { col: number; row: number }): Stamp => ({ set: set.id, col: Math.min(a.col, b.col), row: Math.min(a.row, b.row), w: Math.abs(a.col - b.col) + 1, h: Math.abs(a.row - b.row) + 1 })
   const pick = (a: { col: number; row: number }, b: { col: number; row: number }) => (onPick ? setPending(block(a, b)) : onStamp(block(a, b)))
@@ -237,13 +287,31 @@ function Atlas({ set, image, stamp, onStamp, pieces, onPick }: { set: Tileset; i
             ref={canvas}
             className="lv-atlas"
             onPointerDown={(e) => {
+              if (terrain) {
+                const m = markAt(e)
+                if (!m.bit) return
+                e.currentTarget.setPointerCapture(e.pointerId)
+                const on = !((terrain.t.tiles[m.key] ?? 0) & m.bit)
+                return setMarks({ on, tiles: mark(terrain.t.tiles, m.key, m.bit, on) })
+              }
               const t = tileAt(e)
               e.currentTarget.setPointerCapture(e.pointerId)
               setDrag(t)
               pick(t, t)
             }}
-            onPointerMove={(e) => drag && pick(drag, tileAt(e))}
+            onPointerMove={(e) => {
+              if (marks) {
+                const m = markAt(e)
+                if (m.bit && !!((marks.tiles[m.key] ?? 0) & m.bit) !== marks.on) setMarks({ ...marks, tiles: mark(marks.tiles, m.key, m.bit, marks.on) })
+                return
+              }
+              if (drag) pick(drag, tileAt(e))
+            }}
             onPointerUp={() => {
+              if (marks) {
+                terrain?.onChange(marks.tiles)
+                return setMarks(null)
+              }
               if (pending) onPick?.(pending)
               setPending(null)
               setDrag(null)

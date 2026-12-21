@@ -42,6 +42,8 @@ export interface ArtLayer {
   hidden?: boolean
   /** "x,y" → "tilesetId:column:row". */
   art: Record<string, string>
+  /** Auto-tiling: "x,y" → the terrain painted there (its tile is picked from the neighbours). */
+  terrain?: Record<string, Id>
 }
 
 export interface LevelDoc {
@@ -197,13 +199,13 @@ export function moveRegion(d: LevelDoc, r: CellRect, dx: number, dy: number, lay
     for (const [k, v] of moved) out[k] = v
     return out
   }
-  return { layers: (d.layers ?? []).map((l) => (l.id === layerId ? { ...l, art: move(l.art) } : l)) }
+  return { layers: (d.layers ?? []).map((l) => (l.id === layerId ? { ...l, art: move(l.art), ...(l.terrain && { terrain: move(l.terrain) }) } : l)) }
 }
 
 /** The current layer's picture tiles in the rectangle removed (0.21: like moving, only that layer). */
 export function clearRegion(d: LevelDoc, r: CellRect, layerId: string | undefined): Pick<LevelDoc, 'layers'> {
   const keep = <T,>(map: Record<string, T>) => Object.fromEntries(Object.entries(map).filter(([k]) => !inRect(r, ...(k.split(',').map(Number) as [number, number]))))
-  return { layers: (d.layers ?? []).map((l) => (l.id === layerId ? { ...l, art: keep(l.art) } : l)) }
+  return { layers: (d.layers ?? []).map((l) => (l.id === layerId ? { ...l, art: keep(l.art), ...(l.terrain && { terrain: keep(l.terrain) }) } : l)) }
 }
 
 /**

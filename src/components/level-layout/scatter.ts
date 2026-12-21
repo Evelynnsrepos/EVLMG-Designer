@@ -1,5 +1,6 @@
 import { newId, type Id } from '@/core/model'
 import { artKey, cellKey, parseArt, type Stamp, type TileLibrary } from './model'
+import type { Terrain } from './terrain'
 
 /** 0.23.4: one detail a scatter set puts down: a single tile, or a group of tiles that always goes down whole. */
 export interface ScatterPiece extends Stamp {
@@ -24,7 +25,7 @@ export interface ScatterSet {
 }
 
 /** The shared tile library also keeps the scatter sets, so every level can use them. */
-export type LevelLibrary = TileLibrary & { scatter?: ScatterSet[] }
+export type LevelLibrary = TileLibrary & { scatter?: ScatterSet[]; terrains?: Terrain[] }
 
 export const newScatterSet = (name: string): ScatterSet => ({ id: newId(), name, pieces: [], amount: 15, spacing: 1, clump: 0, onlyOn: 'anywhere' })
 

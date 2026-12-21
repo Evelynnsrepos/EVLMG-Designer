@@ -1,5 +1,6 @@
+// Level Layout: the level editor (plan tiles, picture tile layers, scatter, auto-tiling, notes, exports).
 import { accentAlpha, accentNow } from '@/shared/canvas/theme'
-import { ArrowDown, ArrowUp, Ban, Brush, Dices, Download, Eraser, Eye, EyeOff, PaintBucket, Plus, Sparkles, SquareDashed, StickyNote, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Ban, Brush, Dices, Download, Eraser, Eye, EyeOff, PaintBucket, Plus, Puzzle, Sparkles, SquareDashed, StickyNote, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PanelProps } from '@/core/registry'
 import { useDocument, useIntentHandler, useProjectStore, useSettings, isTextField, useUndoRedoKeys } from '@/core/state'
@@ -55,10 +56,12 @@ import {
 import { Preview, type Ghost } from './Preview'
 import { newScatterSet, scatter, unscatter, type LevelLibrary, type ScatterInput, type ScatterSet } from './scatter'
 import { ScatterPanel } from './ScatterPanel'
+import { newTerrain, paintTerrain, type Terrain } from './terrain'
+import { TerrainPanel } from './TerrainPanel'
 import { TilesetDock } from './TilesetDock'
 import './level-layout.css'
 
-type Tool = 'paint' | 'erase' | 'select' | 'fill' | 'note' | 'block' | 'scatter'
+type Tool = 'paint' | 'erase' | 'select' | 'fill' | 'note' | 'block' | 'scatter' | 'terrain'
 const CELL = 22
 /** Canvases bigger than this fail in some browsers; the level is drawn smaller and scaled up instead. */
 const MAX_CANVAS = 12000
@@ -123,9 +126,12 @@ export default function View({ documentId, active }: PanelProps) {
   const [noteId, setNoteId] = useState<string | null>(null)
   // 0.23.4: how stamps and brushes line up, the stroke being dragged (Shift line, repeated stamp copies, scatter) and Scatter's state.
   const [snap, setSnapState] = useState<Snap>(loadSnap)
-  const stroke = useRef<{ start: Point; axis?: 'x' | 'y'; first?: Point; placed: Set<string>; scatter?: ScatterJob & { seed: number; seen: Set<string> } } | null>(null)
+  const stroke = useRef<{ start: Point; axis?: 'x' | 'y'; first?: Point; placed: Set<string>; scatter?: ScatterJob & { seed: number; seen: Set<string> }; terrainErase?: boolean } | null>(null)
   const [scatterId, setScatterId] = useState<string | null>(null)
   const [scatterFill, setScatterFill] = useState(false)
+  // Auto-tiling: the terrain being painted, and Brush or Fill area.
+  const [terrainId, setTerrainId] = useState<string | null>(null)
+  const [terrainFill, setTerrainFill] = useState(false)
   const [lastScatter, setLastScatter] = useState<(ScatterJob & { result: Record<string, string> }) | null>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const selRef = useRef<CellRect | null>(null)
@@ -136,6 +142,8 @@ export default function View({ documentId, active }: PanelProps) {
   const images = useTilesetImages(sets)
   const scatterSets = lib.data?.scatter ?? []
   const scatterSet = scatterSets.find((s) => s.id === scatterId) ?? scatterSets[0]
+  const terrains = lib.data?.terrains ?? []
+  const terrain = terrains.find((t) => t.id === terrainId) ?? terrains[0]
 
   const updateLib = lib.update
   const updateDoc = doc.update
@@ -313,7 +321,7 @@ export default function View({ documentId, active }: PanelProps) {
         const r = selRef.current
         return doc.update((x) => ({ ...x, ...clearRegion(x, r, layerRef.current) }))
       }
-      const hit = (['paint', 'select', 'fill', 'erase', 'note', 'block', 'scatter'] as const).find((id) => isShortcut(e, `level.${id}`))
+      const hit = (['paint', 'select', 'fill', 'erase', 'note', 'block', 'scatter', 'terrain'] as const).find((id) => isShortcut(e, `level.${id}`))
       if (!hit) return
       e.preventDefault()
       setTool(hit)
@@ -351,6 +359,11 @@ export default function View({ documentId, active }: PanelProps) {
     if (stamp && tool === 'paint') return paintCell(cur, p)
     const f = footprint(p, size, size, snap, true)
     if (tool === 'scatter') return scatterAt(cur, f)
+    if (tool === 'terrain') {
+      const cells: [number, number][] = []
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!guarded(f.x + x, f.y + y)) cells.push([f.x + x, f.y + y])
+      return terrainOn(cur, cells, !!stroke.current?.terrainErase)
+    }
     let next = cur
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (inside({ x: f.x + x, y: f.y + y })) next = { ...next, ...paintCell(next, { x: f.x + x, y: f.y + y }) }
     return next
@@ -364,6 +377,25 @@ export default function View({ documentId, active }: PanelProps) {
     if (st.placed.has(k)) return cur
     st.placed.add(k)
     return paintAt(cur, t)
+  }
+
+  // ---- Auto-tiling ----
+  /** The terrain painted on (or taken off) these cells of the picked layer, with the tiles around them picked again. */
+  const terrainOn = (cur: Draft, cells: [number, number][], erase: boolean): Draft => {
+    if (!terrain || !layer) return cur
+    return { ...cur, layers: cur.layers.map((l) => (l.id === layer.id ? { ...l, ...paintTerrain(l, cells, erase ? null : terrain.id, terrains, d) } : l)) }
+  }
+  const setTerrains = (fn: (t: Terrain[]) => Terrain[]) => lib.update((x) => ({ ...x, terrains: fn(x.terrains ?? []) }))
+  const addTerrain = () => {
+    const set = stamp?.set ?? sets[0]?.id
+    if (!set) return
+    const t = newTerrain(`Terrain ${terrains.length + 1}`, set, terrains.length)
+    setTerrains((all) => [...all, t])
+    setTerrainId(t.id)
+  }
+  const removeTerrain = async (t: Terrain) => {
+    if (!(await confirmDialog({ title: `Delete ${t.name}?`, message: 'Tiles already painted with it stay, but no longer join up by themselves.', confirmLabel: 'Delete', danger: true }))) return
+    setTerrains((all) => all.filter((x) => x.id !== t.id))
   }
 
   // ---- Scatter (0.23.4) ----
@@ -450,7 +482,10 @@ export default function View({ documentId, active }: PanelProps) {
       return { ...cur, blocked }
     }
     if (tool === 'erase') {
-      if (cur.layers.find((l) => l.id === layer?.id)?.art[k])
+      const own = cur.layers.find((l) => l.id === layer?.id)
+      // A terrain cell: taken out of the terrain, so its neighbours join up again without it.
+      if (own?.terrain?.[k]) return terrainOn(cur, [[p.x, p.y]], true)
+      if (own?.art[k])
         return {
           ...cur,
           layers: withLayer(cur, (art) => {
@@ -505,7 +540,17 @@ export default function View({ documentId, active }: PanelProps) {
     }
     stroke.current = { start: p, placed: new Set() }
     let at = p
-    if (tool === 'scatter') {
+    if (tool === 'terrain') {
+      if (!terrain || !layer) return
+      const erase = e.button === 2
+      if (terrainFill && !erase) {
+        // The connected area of the picked layer that looks like the clicked cell, like Fill.
+        const cells: [number, number][] = []
+        bucket({ ...d, tiles: layer.art }, p.x, p.y, (x, y) => (guarded(x, y) || cells.push([x, y]), 'x'))
+        return apply(terrainOn(start, cells, false))
+      }
+      stroke.current.terrainErase = erase
+    } else if (tool === 'scatter') {
       if (!scatterSet || !layer) return
       const erase = e.button === 2
       if (scatterFill && !erase) {
@@ -678,13 +723,14 @@ export default function View({ documentId, active }: PanelProps) {
     { id: 'note', icon: StickyNote, label: 'Note' },
     { id: 'block', icon: Ban, label: 'Blocked: mark where nothing can walk (click a blocked cell or right-click to clear)' },
     { id: 'scatter', icon: Sparkles, label: 'Scatter: spread details like rocks or flowers at random (right-click takes them out again)' },
+    { id: 'terrain', icon: Puzzle, label: 'Auto-tile: paint a terrain and its tiles join up by themselves (right-click takes it away)' },
   ]
   const css = cellPx / dpr
-  const brushTool = tool === 'paint' || tool === 'erase' || tool === 'block' || tool === 'scatter'
+  const brushTool = tool === 'paint' || tool === 'erase' || tool === 'block' || tool === 'scatter' || tool === 'terrain'
 
   /** 0.23.4: what the next click puts down, for the preview under the mouse. */
   const ghost = ((): Ghost | null => {
-    if (!hover || moving || picking || !brushTool || (tool === 'scatter' && scatterFill && !drag)) return null
+    if (!hover || moving || picking || !brushTool || (tool === 'scatter' && scatterFill && !drag) || (tool === 'terrain' && terrainFill)) return null
     if (tool === 'paint' && stamp) {
       const st = stroke.current
       const t = drag && st?.first ? repeatAt(st.first, hover, stamp.w, stamp.h) : footprint(hover, stamp.w, stamp.h, snap, false)
@@ -699,8 +745,8 @@ export default function View({ documentId, active }: PanelProps) {
     const f = footprint(hover, size, size, snap, true)
     const cells: Ghost['cells'] = []
     for (let y = f.y; y < f.y + size; y++)
-      for (let x = f.x; x < f.x + size; x++) if (inside({ x, y })) cells.push({ x, y, color: tool === 'paint' ? tileColor(tile) : undefined, skip: (tool === 'paint' || tool === 'scatter') && guarded(x, y) })
-    return { tone: tool as Ghost['tone'], cells }
+      for (let x = f.x; x < f.x + size; x++) if (inside({ x, y })) cells.push({ x, y, color: tool === 'paint' ? tileColor(tile) : tool === 'terrain' ? terrain?.color : undefined, skip: (tool === 'paint' || tool === 'scatter' || tool === 'terrain') && guarded(x, y) })
+    return { tone: (tool === 'terrain' ? 'paint' : tool) as Ghost['tone'], cells }
   })()
 
   return (
@@ -720,7 +766,7 @@ export default function View({ documentId, active }: PanelProps) {
           <NumberInput value={d.width} min={4} max={200} onChange={(v) => doc.update((x) => ({ ...x, width: Math.max(4, Math.min(200, Math.round(v))) }))} />×
           <NumberInput value={d.height} min={4} max={200} onChange={(v) => doc.update((x) => ({ ...x, height: Math.max(4, Math.min(200, Math.round(v))) }))} />
         </label>
-        {brushTool && !(tool === 'paint' && stamp) && !(tool === 'scatter' && scatterFill) && (
+        {brushTool && !(tool === 'paint' && stamp) && !(tool === 'scatter' && scatterFill) && !(tool === 'terrain' && terrainFill) && (
           <label className="ld-inline" title="Brush size in cells">
             Brush
             <input type="range" min={1} max={9} step={1} value={size} onChange={(e) => setSize(Number(e.target.value))} /> {size}
@@ -742,6 +788,12 @@ export default function View({ documentId, active }: PanelProps) {
               <option value="grid">Stamp grid</option>
             </select>
           </label>
+        )}
+        {tool === 'terrain' && (
+          <select className="input" aria-label="Auto-tile with" value={terrainFill ? 'fill' : 'brush'} onChange={(e) => setTerrainFill(e.target.value === 'fill')} title="Brush: paint the terrain on. Fill: click to fill a whole connected area with it.">
+            <option value="brush">Brush</option>
+            <option value="fill">Fill area</option>
+          </select>
         )}
         {tool === 'scatter' && (
           <>
@@ -813,6 +865,17 @@ export default function View({ documentId, active }: PanelProps) {
           </div>
         </div>
         <aside className="lv-notes">
+          {tool === 'terrain' && (
+            <TerrainPanel
+              terrains={terrains}
+              current={terrain}
+              tilesets={sets}
+              onPick={setTerrainId}
+              onAdd={addTerrain}
+              onRemove={(t) => void removeTerrain(t)}
+              change={(id, patch) => setTerrains((all) => all.map((t) => (t.id === id ? { ...t, ...patch } : t)))}
+            />
+          )}
           {tool === 'scatter' && (
             <ScatterPanel
               sets={scatterSets}
@@ -886,6 +949,7 @@ export default function View({ documentId, active }: PanelProps) {
         onGrid={editGrid}
         onRemove={(t) => void removeSet(t)}
         scatter={tool === 'scatter' ? { pieces: scatterSet?.pieces ?? [], onPick: addPiece } : undefined}
+        terrain={tool === 'terrain' && terrain ? { t: terrain, onChange: (tiles) => setTerrains((all) => all.map((t) => (t.id === terrain.id ? { ...t, tiles } : t))) } : undefined}
       />
       {importing && <ImportDialog image={importing.image} title={importing.title} initial={importing.initial} count={1 + (importing.more?.length ?? 0)} onDone={(v) => void finishImport(v)} onClose={() => setImporting(null)} />}
     </div>
