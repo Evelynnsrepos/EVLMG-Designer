@@ -118,6 +118,7 @@ export const IMAGE_TARGETS: { type: ComponentType; label: string }[] = [
   { type: 'storyboard', label: 'Storyboard' },
   { type: 'pixel-art', label: 'Pixel Art (as a tracing layer)' },
   { type: 'card-designer', label: 'Card Designer (on the shown card)' },
+  { type: 'level-layout', label: 'Level Layout (as a tileset)' },
 ]
 
 /** (Plugin API 1, v0.28) Let a plugin tool receive pictures from Send to…; returns a function that removes it again. */
