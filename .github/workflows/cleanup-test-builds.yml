@@ -1,0 +1,29 @@
+# Clean up test builds: deletes every pre-release "(in testing)" and its tag, except the newest one.
+# Stable releases are never touched. Run it by hand from the Actions tab.
+name: Clean up test builds
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only list what would be deleted
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          # Newest first; keep the first pre-release, delete the rest.
+          tags=$(gh api "repos/$GH_REPO/releases?per_page=100" \
+            --jq '[.[] | select(.prerelease and (.draft | not))] | sort_by(.created_at) | reverse | .[1:] | .[].tag_name')
+          echo "Keeping the newest test build, deleting:"; echo "${tags:-nothing}"
+          [ "${{ inputs.dry_run }}" = true ] && exit 0
+          for t in $tags; do gh release delete "$t" --yes --cleanup-tag; done
