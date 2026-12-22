@@ -214,7 +214,8 @@ export function Launcher() {
   )
 
   return (
-    <div className="launcher">
+    // Right-click opens the app's own card and section menus; the browser's menu stays only where text is typed or selected.
+    <div className="launcher" onContextMenu={(e) => !(e.target as Element).closest('input, textarea, [contenteditable]') && !getSelection()?.toString() && e.preventDefault()}>
       <header className="launcher-header">
         <div className="launcher-head-left">
           <div className="launcher-brand">
@@ -377,6 +378,7 @@ function FolderSection({
   const [over, setOver] = useState<'project' | 'section' | null>(null)
   const [menu, setMenu] = useState(false)
   const menuBtn = useRef<HTMLButtonElement>(null)
+  const [point, setPoint] = useState<{ x: number; y: number } | null>(null)
   const at = sections.findIndex((s) => s.id === section.id)
   const resize = (patch: Partial<HomeSection>) => setSections(sections.map((s) => (s.id === section.id ? { ...s, ...patch } : s)))
   const move = (by: number) => {
@@ -404,6 +406,11 @@ function FolderSection({
         setOver(kind)
       }}
       onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(null)}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        setPoint({ x: e.clientX, y: e.clientY })
+        setMenu(true)
+      }}
       onDrop={(e) => {
         setOver(null)
         const moved = e.dataTransfer.getData(SECTION_DRAG)
@@ -415,11 +422,11 @@ function FolderSection({
       <h2 className="home-section-title" draggable={!expanded} title={UI.dragSection} onDragStart={(e) => e.dataTransfer.setData(SECTION_DRAG, section.id)}>
         <span className="home-section-name">{title}</span>
         <span className="muted launcher-section-count">{children.length}</span>
-        <button ref={menuBtn} className="icon-btn home-section-menu-btn" title={UI.sectionMenu} onClick={() => setMenu(!menu)}>
+        <button ref={menuBtn} className="icon-btn home-section-menu-btn" title={UI.sectionMenu} onClick={() => (setPoint(null), setMenu(!menu))}>
           <MoreHorizontal size={16} />
         </button>
         {menu && (
-          <PopMenu anchor={menuBtn.current} className="home-section-menu" onClose={() => setMenu(false)}>
+          <PopMenu anchor={point ?? menuBtn.current} className="home-section-menu" onClose={() => setMenu(false)}>
             <div className="home-size-label muted">{UI.width}</div>
             <div className="home-size-row">
               {WIDTHS.map((w) => (
@@ -479,6 +486,7 @@ function ProjectCard({
   useLang() // texts follow a language switch
   const [menu, setMenu] = useState(false)
   const menuBtn = useRef<HTMLButtonElement>(null)
+  const [point, setPoint] = useState<{ x: number; y: number } | null>(null)
   // 0.20: whether the project is saved to Git, shown as a marker on the card.
   const [git, setGit] = useState<ProjectGitState | null>(null)
   const gitRunning = !!useGitSync((s) => s.busy) || gitBusy
@@ -551,7 +559,15 @@ function ProjectCard({
   }
 
   return (
-    <div className={`project-card${missing ? ' missing' : ''}`} draggable onDragStart={(e) => e.dataTransfer.setData(PROJECT_DRAG, project.path)}>
+    <div className={`project-card${missing ? ' missing' : ''}`} draggable
+      onDragStart={(e) => e.dataTransfer.setData(PROJECT_DRAG, project.path)}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        e.stopPropagation() // not the section's menu too
+        setPoint({ x: e.clientX, y: e.clientY })
+        setMenu(true)
+      }}
+    >
       <button className="project-card-main" onClick={onOpen} disabled={missing}>
         {project.image && imageUrl && <img className="project-card-image" src={imageUrl} alt="" />}
         <h3>
@@ -579,11 +595,11 @@ function ProjectCard({
           )}
         </div>
       </button>
-      <button ref={menuBtn} className="icon-btn project-card-menu" title={UI.projectMenu} onClick={() => setMenu(!menu)}>
+      <button ref={menuBtn} className="icon-btn project-card-menu" title={UI.projectMenu} onClick={() => (setPoint(null), setMenu(!menu))}>
         <MoreHorizontal size={16} />
       </button>
       {menu && (
-        <PopMenu anchor={menuBtn.current} onClose={() => setMenu(false)}>
+        <PopMenu anchor={point ?? menuBtn.current} onClose={() => setMenu(false)}>
           {missing ? (
             <button
               onClick={async () => {

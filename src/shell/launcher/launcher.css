@@ -298,7 +298,8 @@
 .home-grid {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
-  grid-auto-rows: 240px;
+  /* Rows fit their sections' cards, so a box never stands half empty or cuts a card in half. */
+  grid-auto-rows: auto;
   grid-auto-flow: row dense;
   gap: 18px;
 }
@@ -308,7 +309,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  min-height: 0;
+  min-height: 150px;
   min-width: 0;
   padding: 10px 12px 30px;
   border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
@@ -378,14 +379,25 @@
   min-height: 0;
   overflow-y: auto;
   padding: 2px;
+  scroll-snap-type: y proximity;
+}
+/* Short shows one row of cards, tall two; more rows scroll, a whole card at a time. */
+.home-section:not(.expanded) .home-section-body {
+  max-height: calc(var(--h) * 130px - 6px);
+}
+.home-section .project-card {
+  scroll-snap-align: start;
 }
 .home-section .project-grid {
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
   gap: 10px;
 }
 .home-section:not(.expanded) .project-card-main {
-  min-height: 96px;
+  min-height: 118px;
   padding: 12px 40px 12px 12px;
+}
+.home-section:not(.expanded) .project-card-main p {
+  -webkit-line-clamp: 1;
 }
 .home-section:not(.expanded) .project-card-image {
   width: calc(100% + 52px);

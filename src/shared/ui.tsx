@@ -37,13 +37,15 @@ export function placeMenu(a: { top: number; bottom: number; right: number }, w: 
     : { position: 'fixed', left, top: a.bottom + 4, maxHeight: below, overflowY: 'auto' }
 }
 
-/** A dropdown menu for a button, on <body> so a scrolling or clipped parent can't cut it off. Closes when the page scrolls or the window resizes. */
-export function PopMenu({ anchor, className = '', onClose, children }: { anchor: HTMLElement | null; className?: string; onClose: () => void; children: ReactNode }) {
+/** A dropdown menu for a button, or at the mouse for a right-click (`anchor` = a point), on <body> so a scrolling or clipped parent can't cut it off. Closes when the page scrolls or the window resizes. */
+export function PopMenu({ anchor, className = '', onClose, children }: { anchor: HTMLElement | { x: number; y: number } | null; className?: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   const [style, setStyle] = useState<CSSProperties>({ position: 'fixed', visibility: 'hidden' })
   useLayoutEffect(() => {
     const el = ref.current
-    if (anchor && el) setStyle(placeMenu(anchor.getBoundingClientRect(), el.offsetWidth, el.scrollHeight, window.innerWidth, window.innerHeight))
+    if (!anchor || !el) return
+    const a = anchor instanceof HTMLElement ? anchor.getBoundingClientRect() : { top: anchor.y, bottom: anchor.y, right: anchor.x + el.offsetWidth }
+    setStyle(placeMenu(a, el.offsetWidth, el.scrollHeight, window.innerWidth, window.innerHeight))
   }, [anchor])
   useEffect(() => {
     const onScroll = (e: Event) => !ref.current?.contains(e.target as Node) && onClose()
