@@ -45,6 +45,8 @@ const EN = {
   removeFolder: 'Remove folder (the tools stay)',
   workTogether: 'Work together',
   projectLook: 'Project look',
+  backups: 'Backups',
+  backupsHint: 'Back up this project now, or go back to an earlier backup',
   rarities: 'Rarities',
   designBook: 'Design Book',
   engineExport: 'Engine export',
@@ -116,6 +118,9 @@ const DE: Partial<typeof EN> = {
   removeFolder: 'Ordner entfernen (die Werkzeuge bleiben)',
   workTogether: 'Zusammenarbeiten',
   projectLook: 'Projekt-Look',
+  // New, needs review:
+  backups: 'Backups',
+  backupsHint: 'Dieses Projekt jetzt sichern, oder zu einem früheren Backup zurück',
   rarities: 'Seltenheiten',
   designBook: 'Design Book',
   engineExport: 'Engine-Export',

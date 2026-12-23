@@ -1,6 +1,6 @@
 import { newId, type Id } from '@/core/model'
 import { toCSV } from '@/shared/csv'
-import type { Condition, Flag, FlagChange } from '@/shared/flags'
+import { activeConditions, type Condition, type Flag, type FlagChange } from '@/shared/flags'
 
 /**
  * Dialogue Editor (v0.7): a conversation is a set of lines. Each line has a
@@ -99,8 +99,8 @@ function changeStmt(c: FlagChange, flags: Flag[], prefix = '$'): string {
 /** Plain JSON a game can load: lines keyed by name, flag ids replaced by flag names. */
 export function exportJson(doc: DialogueDoc, flags: Flag[], speaker: SpeakerName): string {
   const names = lineNames(doc)
-  const cond = (cs: Condition[]) => cs.map((c) => ({ flag: flagName(flags, c.flagId), op: c.op, value: c.value }))
-  const chg = (cs: FlagChange[]) => cs.map((c) => ({ flag: flagName(flags, c.flagId), op: c.op, value: c.value }))
+  const cond = (cs: Condition[]) => activeConditions(cs, flags).map((c) => ({ flag: flagName(flags, c.flagId), op: c.op, value: c.value }))
+  const chg = (cs: FlagChange[]) => activeConditions(cs, flags).map((c) => ({ flag: flagName(flags, c.flagId), op: c.op, value: c.value }))
   return JSON.stringify(
     {
       start: doc.startId ? names.get(doc.startId) : null,
@@ -132,18 +132,20 @@ export function exportYarn(doc: DialogueDoc, flags: Flag[], speaker: SpeakerName
     .map((l) => {
       const out = [`title: ${names.get(l.id)}`, '---']
       const body: string[] = []
-      for (const c of l.changes) body.push(`<<set ${changeStmt(c, flags)}>>`)
+      for (const c of activeConditions(l.changes, flags)) body.push(`<<set ${changeStmt(c, flags)}>>`)
       body.push(`${speaker(l)}: ${l.text.replace(/\n/g, ' ')}`)
       if (l.choices.length) {
         for (const ch of l.choices) {
-          const cond = ch.conditions.length ? ` <<if ${ch.conditions.map((c) => conditionExpr(c, flags)).join(' and ')}>>` : ''
+          const live = activeConditions(ch.conditions, flags)
+          const cond = live.length ? ` <<if ${live.map((c) => conditionExpr(c, flags)).join(' and ')}>>` : ''
           body.push(`-> ${ch.text.replace(/\n/g, ' ')}${cond}`)
-          for (const c of ch.changes) body.push(`    <<set ${changeStmt(c, flags)}>>`)
+          for (const c of activeConditions(ch.changes, flags)) body.push(`    <<set ${changeStmt(c, flags)}>>`)
           body.push(ch.to ? `    <<jump ${names.get(ch.to)}>>` : '    <<stop>>')
         }
       } else if (l.next) body.push(`<<jump ${names.get(l.next)}>>`)
-      if (l.conditions.length) {
-        out.push(`<<if ${l.conditions.map((c) => conditionExpr(c, flags)).join(' and ')}>>`)
+      const live = activeConditions(l.conditions, flags)
+      if (live.length) {
+        out.push(`<<if ${live.map((c) => conditionExpr(c, flags)).join(' and ')}>>`)
         out.push(...body.map((b) => `    ${b}`))
         out.push('<<else>>', l.next ? `    <<jump ${names.get(l.next)}>>` : '    <<stop>>', '<<endif>>')
       } else out.push(...body)
@@ -159,13 +161,14 @@ export function exportInk(doc: DialogueDoc, flags: Flag[], speaker: SpeakerName)
   const vars = flags.map((f) => `VAR ${f.name} = ${f.kind === 'bool' ? (f.initial ? 'true' : 'false') : f.initial}`)
   const knots = doc.lines.map((l) => {
     const out = [`=== ${names.get(l.id)} ===`]
-    for (const c of l.changes) out.push(`~ ${changeStmt(c, flags, '')}`)
+    for (const c of activeConditions(l.changes, flags)) out.push(`~ ${changeStmt(c, flags, '')}`)
     out.push(`${speaker(l)}: ${l.text.replace(/\n/g, ' ')}`)
     if (l.choices.length) {
       for (const ch of l.choices) {
-        const cond = ch.conditions.length ? `{${ch.conditions.map((c) => conditionExpr(c, flags, '')).join(' and ')}} ` : ''
+        const live = activeConditions(ch.conditions, flags)
+        const cond = live.length ? `{${live.map((c) => conditionExpr(c, flags, '')).join(' and ')}} ` : ''
         out.push(`* ${cond}[${ch.text.replace(/\n/g, ' ')}]`)
-        for (const c of ch.changes) out.push(`    ~ ${changeStmt(c, flags, '')}`)
+        for (const c of activeConditions(ch.changes, flags)) out.push(`    ~ ${changeStmt(c, flags, '')}`)
         out.push(`    -> ${ch.to ? names.get(ch.to) : 'END'}`)
       }
     } else out.push(`-> ${l.next ? names.get(l.next) : 'END'}`)

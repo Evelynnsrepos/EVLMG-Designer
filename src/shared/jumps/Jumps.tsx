@@ -193,7 +193,7 @@ export function PanelJumps({ type, documentId }: { type: ComponentType; document
   )
   return (
     <>
-      <button className={`panel-jumps${count ? ' has' : ''}`} title="Jump points: jump to any tool, document or entry, and see what points here" onClick={(e) => setOpen(open ? null : e.currentTarget.getBoundingClientRect())}>
+      <button className={`panel-jumps${count ? ' has' : ''}`} data-tour="jumps" title="Jump points: jump to any tool, document or entry, and see what points here" onClick={(e) => setOpen(open ? null : e.currentTarget.getBoundingClientRect())}>
         <Waypoints size={13} />
         {count > 0 && <span>{count}</span>}
       </button>

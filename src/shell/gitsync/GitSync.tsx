@@ -8,6 +8,7 @@ import { confirmDialog, promptDialog } from '@/shared/dialogs'
 import { Linkified } from '@/shared/links'
 import { Modal } from '@/shared/ui'
 import { GIT_LEARN_LINKS, GIT_SETUP_STEPS } from './setupSteps'
+import { useSidebarAsk } from '../editor/sidebarAsk'
 import './gitsync.css'
 
 /** Git sync (0.19): the sidebar row, its window, and the "which version?" question. Desktop only. */
@@ -55,6 +56,13 @@ const T = {
 export function GitSyncRow({ collapsed }: { collapsed: boolean }) {
   const [open, setOpen] = useState(false)
   const { mode, error, busy } = useGitSync()
+  // Ctrl+K: "Git sync".
+  const asked = useSidebarAsk((s) => s.ask === 'git')
+  useEffect(() => {
+    if (!asked) return
+    useSidebarAsk.setState({ ask: null })
+    setOpen(true)
+  }, [asked])
   if (!isTauri()) return null
   return (
     <>

@@ -311,6 +311,34 @@ const clamp = (v: number, max: number) => Math.min(Math.max(0, max), Math.max(0,
 /** A name usable in a formula: Body Heat -> Body_Heat. */
 export const meterVar = (name: string) => name.trim().replace(/[^A-Za-z0-9_]+/g, '_').replace(/^(\d)/, '_$1')
 
+const swapName = (formula: string | undefined, from: string, to: string) =>
+  formula && from && to && from !== to ? formula.replace(new RegExp(`(?<![A-Za-z0-9_])${from}(?![A-Za-z0-9_])`, 'g'), to) : formula
+
+/** Rename a meter and the formulas of every meter that use its name, so they keep working. */
+export function renameMeter(meters: Meter[], id: Id, name: string): Meter[] {
+  const old = meters.find((m) => m.id === id)
+  if (!old) return meters
+  const [from, to] = [meterVar(old.name), meterVar(name)]
+  return meters.map((m) => ({ ...m, ...(m.id === id ? { name } : {}), ...(m.formula ? { formula: swapName(m.formula, from, to) } : {}) }))
+}
+
+/** Add meters next to existing ones: a name in use gets " 2", " 3"..., in the added meters' formulas too. */
+export function addMeters(existing: Meter[], added: Meter[]): Meter[] {
+  const used = new Set(existing.map((m) => meterVar(m.name)))
+  let out = added
+  for (const m of added) {
+    if (!used.has(meterVar(m.name))) {
+      used.add(meterVar(m.name))
+      continue
+    }
+    let n = 2
+    while (used.has(meterVar(`${m.name} ${n}`))) n++
+    used.add(meterVar(`${m.name} ${n}`))
+    out = renameMeter(out, m.id, `${m.name} ${n}`)
+  }
+  return [...existing, ...out]
+}
+
 /** Is a level active at value v? */
 export function levelActive(th: MeterThreshold, v: number, max: number): boolean {
   const w = th.when ?? 'below'

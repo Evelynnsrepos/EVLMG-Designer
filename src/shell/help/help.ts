@@ -5,7 +5,8 @@ import { create } from 'zustand'
 export type TourId = 'launcher' | 'editor' | 'pixel'
 
 export interface TourStep {
-  /** `data-tour` value of the element to highlight; no target = centered card. */
+  /** `data-tour` value of the element to highlight; no target = centered card.
+   *  Several values split by spaces: the first one that is on screen is lit. */
   target?: string
   title: string
   text: string
@@ -26,8 +27,8 @@ export const TOURS: Record<TourId, TourStep[]> = {
     { target: 'workspace', title: 'Esc: arrange and close', text: 'Press Esc any time for Layout Mode: drag tools to new places, use the arrows to swap them, or the big X to close one. Press Esc again to go back to work.' },
     { target: 'arrange', title: 'The Arrange button', text: 'No keyboard? This button next to Projects does exactly what Esc does. Tap it to arrange and close tools, and tap it again when you are done. It is lit while Layout Mode is on.' },
     { target: 'add-component', title: 'More tools', text: 'Add any tool to this project whenever you need it. Right-click a tool to close it again.' },
-    { target: 'workspace', title: 'Jump points', text: 'The crossing-arrows button in every tool\'s header adds jump points: one click from here to any tool, document or entry, and it lists what points back here. On boards, the jump tool (J) places them right on the board.' },
-    { target: 'project-look', title: 'Make it yours', text: 'Give this project its own accent color, background and wallpaper.' },
+    { target: 'jumps workspace', title: 'Jump points', text: 'The crossing-arrows button in every tool\'s header adds jump points: one click from here to any tool, document or entry, and it lists what points back here. On boards, the jump tool (J) places them right on the board.' },
+    { target: 'project-look more', title: 'Make it yours', text: 'Project look gives this project its own accent color, background and wallpaper. It sits under Show more in the sidebar.' },
     { target: 'help', title: 'Need help?', text: 'Report a problem here, or press F1 for the user guide. Everything saves automatically, so just start creating.' },
   ],
   pixel: [

@@ -178,8 +178,23 @@ export const TEMPLATES: Template[] = [
 export const presetTemplate = (p: ProjectPreset): Template => ({ ...p, id: `custom:${p.id}`, components: p.components as ComponentType[], tasks: p.tasks.map((t) => t.trim()).filter(Boolean), genre: '', pillars: [] })
 
 /** Fill the new project's vision page and task board from the template. */
-export async function applyTemplate(root: string, t: Template) {
-  const vision = t.pillars.length || t.genre ? await loadDocumentNow<Record<string, unknown>>(root, 'vision', 'vision', () => ({})) : null
+/** Several picked presets as one, so a "cozy roguelite" gets the tools, pillars and tasks of both. */
+export function mergeTemplates(ts: Template[]): Template | null {
+  if (ts.length < 2) return ts[0] ?? null
+  return {
+    id: ts.map((t) => t.id).join('+'),
+    name: ts.map((t) => t.name).join(' + '),
+    description: '',
+    components: [...new Set(ts.flatMap((t) => t.components))],
+    genre: ts.map((t) => t.genre).filter(Boolean).join(' / '),
+    pillars: ts.flatMap((t) => t.pillars),
+    tasks: [...new Set(ts.flatMap((t) => t.tasks))],
+  }
+}
+
+/** Fill a new project from a preset. `pitch` (the project's description) goes into the Elevator pitch. */
+export async function applyTemplate(root: string, t: Template, pitch = '') {
+  const vision = t.pillars.length || t.genre || pitch ? await loadDocumentNow<Record<string, unknown>>(root, 'vision', 'vision', () => ({})) : null
   if (vision)
     updateDocument<Record<string, unknown>>(
       root,
@@ -187,11 +202,13 @@ export async function applyTemplate(root: string, t: Template) {
       'vision',
       (d) => ({
         ...d,
-        genre: t.genre,
-        pillars: t.pillars.map(([title, why], i) => ({ id: newId(), title, why, yes: '', no: '', color: ['#f5a623', '#3e8ef7', '#2f9e44'][i % 3] })),
+        ...(pitch && !d.pitch ? { pitch } : {}),
+        ...(t.genre ? { genre: t.genre } : {}),
+        pillars: t.pillars.length ? t.pillars.map(([title, why], i) => ({ id: newId(), title, why, yes: '', no: '', color: ['#f5a623', '#3e8ef7', '#2f9e44'][i % 3] })) : (d.pillars ?? []),
       }),
       { undoable: false },
     )
+  if (!t.tasks.length) return
   await loadDocumentNow<{ items: unknown[] }>(root, 'tasks', 'tasks', () => ({ items: [] }))
   updateDocument<{ items: unknown[] }>(
     root,

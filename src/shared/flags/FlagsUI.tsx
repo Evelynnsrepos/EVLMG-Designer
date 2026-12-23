@@ -1,6 +1,6 @@
 import { Plus, X } from 'lucide-react'
 import { promptDialog } from '../dialogs'
-import { OPS, toFlagName, useFlags, type Condition, type Flag, type FlagChange } from './flags'
+import { OP_WORDS, OPS, toFlagName, useFlags, type Condition, type Flag, type FlagChange } from './flags'
 import './flags.css'
 
 const T = {
@@ -16,6 +16,8 @@ const T = {
   addCondition: 'Add condition',
   addChange: 'Add change',
   pick: 'Pick a flag…',
+  noFlag: 'Pick a flag. Until then this condition is skipped.',
+  sameName: 'Another flag has this name. Give it its own name, or games and exports can\'t tell them apart.',
 }
 
 /** The project's list of flags and variables. */
@@ -53,6 +55,7 @@ export function FlagsEditor() {
           ) : (
             <input className="input flags-num" type="number" value={f.initial} onChange={(e) => update(f.id, { initial: Number(e.target.value) || 0 })} />
           )}
+          {flags.some((o) => o.id !== f.id && o.name === f.name) && <span className="flags-warn">{T.sameName}</span>}
           <input className="input flags-note" placeholder={T.note} value={f.note} onChange={(e) => update(f.id, { note: e.target.value })} />
           <button className="icon-btn" title="Delete flag" onClick={() => remove(f.id)}>
             <X size={14} />
@@ -119,7 +122,7 @@ export function ConditionsEditor({ value, onChange, label }: { value: Condition[
               <select className="input flags-op" value={c.op} onChange={(e) => set({ op: e.target.value as Condition['op'] })}>
                 {OPS.map((o) => (
                   <option key={o} value={o}>
-                    {o}
+                    {OP_WORDS[o]}
                   </option>
                 ))}
               </select>
@@ -128,6 +131,7 @@ export function ConditionsEditor({ value, onChange, label }: { value: Condition[
             <button className="icon-btn" title="Remove" onClick={() => onChange(value.filter((_, j) => j !== i))}>
               <X size={13} />
             </button>
+            {!f && <span className="flags-warn">{T.noFlag}</span>}
           </div>
         )
       })}

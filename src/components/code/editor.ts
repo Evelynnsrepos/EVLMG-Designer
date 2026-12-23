@@ -33,6 +33,10 @@ const theme = EditorView.theme({
   '.cm-tooltip': { backgroundColor: 'var(--bg-elevated)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: '8px', overflow: 'hidden' },
   '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: 'var(--accent)', color: 'var(--accent-text)' },
   '.cm-panels': { backgroundColor: 'var(--bg-elevated)', color: 'var(--text)' },
+  // Find/Replace: CodeMirror's own buttons are light grey, unreadable with light text in dark theme.
+  '.cm-panel .cm-button': { backgroundImage: 'none', backgroundColor: 'var(--bg-hover)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: '6px' },
+  '.cm-panel .cm-textfield': { backgroundColor: 'var(--bg-sunken)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: '6px' },
+  '.cm-panel button[name=close]': { color: 'var(--text-muted)' },
   '.code-design-link': { textDecoration: 'underline dotted', cursor: 'pointer' },
 })
 

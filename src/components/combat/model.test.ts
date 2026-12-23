@@ -20,6 +20,20 @@ describe('combat simulator', () => {
     expect(simulateCombat({ ...createCombatDoc(), formulaId: 'nope' }).error).toBeTruthy()
   })
 
+  it('library formulas built on "Damage" use the attacker\'s ATK, and a formula without it is flagged', () => {
+    type T = [ReturnType<typeof newFighter>[], ReturnType<typeof newFighter>[]]
+    const dummy = { ...newFighter('Dummy'), hp: 1e9, atk: 0, def: 0, speed: 0.01, crit: 0 }
+    const dealt = (atk: number) => {
+      const hero = { ...newFighter('Hero'), atk, speed: 1, crit: 0 }
+      const r = simulateCombat({ ...createCombatDoc(), formulaId: 'crit-hit', spread: 0, runs: 1, timeLimit: 10, teams: [[hero], [dummy]] as T })
+      expect(r.ignoresAttacker).toBeUndefined()
+      return r.damage[hero.id]
+    }
+    expect(dealt(20)).toBeCloseTo(dealt(1) * 20)
+    const fixed = simulateCombat({ ...createCombatDoc(), formulaId: CUSTOM_FORMULA, expression: '10', runs: 1, teams: [[newFighter('A')], [newFighter('B')]] as T })
+    expect(fixed.ignoresAttacker).toBe(true)
+  })
+
   it('uses abilities when ready and resistances per element (0.28)', () => {
     type T = [ReturnType<typeof newFighter>[], ReturnType<typeof newFighter>[]]
     const dummy = { ...newFighter('Dummy'), hp: 1e9, atk: 0, def: 0, speed: 0.01, crit: 0 }

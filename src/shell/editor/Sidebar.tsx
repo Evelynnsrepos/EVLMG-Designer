@@ -1,5 +1,5 @@
-import { ArrowLeft, ArrowRight, BookOpen, FolderClosed, FolderOpen, Search, Star, Boxes, ChevronDown, ChevronRight, CircleHelp, House, LayoutDashboard, Network, PanelLeftClose, PanelLeftOpen, Palette, Plus, Gem, Settings, Trash2, Users } from 'lucide-react'
-import { useState } from 'react'
+import { ArchiveRestore, ArrowLeft, ArrowRight, BookOpen, FolderClosed, FolderOpen, Search, Star, Boxes, ChevronDown, ChevronRight, CircleHelp, House, LayoutDashboard, Network, PanelLeftClose, PanelLeftOpen, Palette, Plus, Gem, Settings, Trash2, Users } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { newId, type ComponentType, type Id, type SidebarFolder } from '@/core/model'
 import { allManifests, getManifest, type ComponentManifest } from '@/core/registry'
 import { copyDocument, flushDocument, useAppStore, useProjectStore, useSettings } from '@/core/state'
@@ -18,6 +18,8 @@ import { usePlugins } from '../plugins/plugins'
 import { ProjectThemeDialog } from './projectTheme'
 import { PresenceDots, ShareDialog, TeammateDots } from '../collab/CollabDialogs'
 import { GitSyncRow } from '../gitsync/GitSync'
+import { ProjectBackupsDialog } from '../launcher/BackupsDialog'
+import { useSidebarAsk } from './sidebarAsk'
 import { CloseToolDialog, RestoreToolDialog, type CloseChoice, type RestoreChoice } from './ToolDialogs'
 import { BACKGROUND_TOOLS, deleteToolContent, hideTool, toolHasContent } from './toolContent'
 import { defaultKeys, formatCombo } from '@/core/shortcuts'
@@ -46,6 +48,8 @@ export function Sidebar() {
   const [addOpen, setAddOpen] = useState<React.CSSProperties | null>(null)
   const [themeOpen, setThemeOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
+  const [backupsOpen, setBackupsOpen] = useState(false)
+  const ask = useSidebarAsk((s) => s.ask)
   const [search, setSearch] = useState('')
   const [dropOn, setDropOn] = useState<string | null>(null)
   const [folderMenu, setFolderMenu] = useState<{ id: Id; x: number; y: number } | null>(null)
@@ -127,12 +131,25 @@ export function Sidebar() {
   }
   const available = allManifests().filter((m) => !meta.enabledComponents.includes(m.type) && shownTool(m.type, askProject))
 
-  /** The Add tool menu opens below the button, or above it when there is little room. */
-  const openAdd = (e: React.MouseEvent<HTMLButtonElement>) => {
-    const r = e.currentTarget.getBoundingClientRect()
+  /** The Add tool menu opens below the button, or above it when there is more room there. */
+  const openAddAt = (button: HTMLElement) => {
+    const r = button.getBoundingClientRect()
     const below = window.innerHeight - r.bottom
-    setAddOpen(below > 260 ? { left: r.left + 4, top: r.bottom, maxHeight: below - 8 } : { left: r.left + 4, bottom: window.innerHeight - r.top, maxHeight: r.top - 8 })
+    setAddOpen(below >= r.top || below > 480 ? { left: r.left + 4, top: r.bottom, maxHeight: below - 8 } : { left: r.left + 4, bottom: window.innerHeight - r.top, maxHeight: r.top - 8 })
   }
+  const openAdd = (e: React.MouseEvent<HTMLButtonElement>) => openAddAt(e.currentTarget)
+  // Ctrl+K asks for one of the sidebar's menus or dialogs (Git sync answers in its own row).
+  useEffect(() => {
+    if (!ask || ask === 'git') return
+    useSidebarAsk.setState({ ask: null })
+    if (ask === 'share') setShareOpen(true)
+    else if (ask === 'look') setThemeOpen(true)
+    else if (ask === 'backups') setBackupsOpen(true)
+    else {
+      const button = document.querySelector<HTMLElement>('[data-tour="add-component"]')
+      if (button) openAddAt(button)
+    }
+  }, [ask])
   const addTool = async (m: ComponentManifest) => {
     setAddOpen(null)
     if (!BACKGROUND_TOOLS.includes(m.type) && (await toolHasContent(m.type))) setRestoring(m)
@@ -343,7 +360,7 @@ export function Sidebar() {
       </div>
 
       <div className="sidebar-bottom">
-        <button className="sidebar-row" title={moreOpen ? UI.fewer : UI.allButtons} aria-expanded={moreOpen} onClick={toggleMore}>
+        <button className="sidebar-row" title={moreOpen ? UI.fewer : UI.allButtons} aria-expanded={moreOpen} data-tour="more" onClick={toggleMore}>
           {moreOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
           {!collapsed && <span>{moreOpen ? UI.showLess : UI.showMore}</span>}
         </button>
@@ -458,6 +475,8 @@ export function Sidebar() {
           {!collapsed && <PresenceDots />}
         </button>
         {shareOpen && <ShareDialog onClose={() => setShareOpen(false)} />}
+        {themeOpen && <ProjectThemeDialog onClose={() => setThemeOpen(false)} />}
+        {backupsOpen && <ProjectBackupsDialog onClose={() => setBackupsOpen(false)} />}
         <GitSyncRow collapsed={collapsed} />
         {closing && <CloseToolDialog manifest={closing} onDone={(c) => void finishClose(c)} />}
         {restoring && <RestoreToolDialog manifest={restoring} onDone={(c) => void finishRestore(c)} />}
@@ -467,7 +486,10 @@ export function Sidebar() {
               <Palette size={16} />
               {!collapsed && <span>{UI.projectLook}</span>}
             </button>
-            {themeOpen && <ProjectThemeDialog onClose={() => setThemeOpen(false)} />}
+            <button className="sidebar-row" title={UI.backupsHint} onClick={() => setBackupsOpen(true)}>
+              <ArchiveRestore size={16} />
+              {!collapsed && <span>{UI.backups}</span>}
+            </button>
             <button className="sidebar-row" title={UI.raritiesHint} onClick={openRarities}>
               <Gem size={16} />
               {!collapsed && <span>{UI.rarities}</span>}

@@ -46,7 +46,7 @@ export function useFlags() {
   const flags = doc.data?.flags ?? []
   const add = useCallback(
     (name: string, kind: Flag['kind'] = 'bool'): Flag => {
-      const flag: Flag = { id: newId(), name: toFlagName(name), kind, initial: 0, note: '' }
+      const flag: Flag = { id: newId(), name: uniqueFlagName(toFlagName(name), doc.data?.flags ?? []), kind, initial: 0, note: '' }
       doc.update((d) => ({ flags: [...(d?.flags ?? []), flag] }))
       return flag
     },
@@ -67,6 +67,20 @@ export function toFlagName(text: string): string {
       .replace(/^_+|_+$/g, '') || 'flag'
   )
 }
+
+/** "gold" -> "gold_2" when "gold" is taken, so two flags never share a name. */
+export function uniqueFlagName(name: string, flags: Pick<Flag, 'name'>[]): string {
+  const taken = new Set(flags.map((f) => f.name))
+  let out = name
+  for (let n = 2; taken.has(out); n++) out = `${name}_${n}`
+  return out
+}
+
+/** Conditions (or changes) that name a flag that exists; one with no flag picked (or a deleted one) is skipped, not "false". */
+export const activeConditions = <C extends { flagId: Id }>(cs: C[], flags: Pick<Flag, 'id'>[]): C[] => cs.filter((c) => flags.some((f) => f.id === c.flagId))
+
+/** Words for the comparisons, shown instead of ==, != and so on. */
+export const OP_WORDS: Record<Condition['op'], string> = { '==': 'is', '!=': 'is not', '>=': 'at least', '<=': 'at most', '>': 'more than', '<': 'less than' }
 
 export function describeCondition(c: Condition, flags: Flag[]): string {
   const f = flags.find((x) => x.id === c.flagId)

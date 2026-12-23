@@ -7,7 +7,7 @@ import { useDocument, useProjectStore, useUndoRedoKeys } from '@/core/state'
 import { AssetImage } from '@/shared/AssetImage'
 import { confirmDialog } from '@/shared/dialogs'
 import { saveTextFile, safeFileName } from '@/core/export'
-import { applyChange, ChangesEditor, checkCondition, ConditionsEditor, FlagsEditor, useFlags, type Flag } from '@/shared/flags'
+import { activeConditions, applyChange, ChangesEditor, checkCondition, ConditionsEditor, FlagsEditor, useFlags, type Flag } from '@/shared/flags'
 import { FlowGraph } from '@/shared/graph'
 import { Modal } from '@/shared/ui'
 import { CardBoard } from './CardBoard'
@@ -340,7 +340,7 @@ function PlayThrough({ doc, flags, characters, speakerOf, onClose }: { doc: Dial
     if (!id || guard > 200) return { id: null, st }
     const l = byId.get(id)
     if (!l) return { id: null, st }
-    if (!l.conditions.every((c) => checkCondition(c, st))) return enter(l.next, st, guard + 1)
+    if (!activeConditions(l.conditions, flags).every((c) => checkCondition(c, st))) return enter(l.next, st, guard + 1)
     return { id, st: l.changes.reduce((s, c) => applyChange(c, s), st) }
   }
   const [started, setStarted] = useState(false)
@@ -351,7 +351,7 @@ function PlayThrough({ doc, flags, characters, speakerOf, onClose }: { doc: Dial
     setState(first.st)
   }
   const line = currentId ? byId.get(currentId) : undefined
-  const choices = line ? line.choices.filter((c) => c.conditions.every((x) => checkCondition(x, state))) : []
+  const choices = line ? line.choices.filter((c) => activeConditions(c.conditions, flags).every((x) => checkCondition(x, state))) : []
   const go = (to: Id | null, st: Record<Id, number>, said?: string) => {
     if (line) setLog((l) => [...l, { speaker: speakerOf(line), text: line.text }, ...(said ? [{ speaker: 'You', text: said, choice: true }] : [])])
     const next = enter(to, st)
