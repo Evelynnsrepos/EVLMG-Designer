@@ -1,6 +1,6 @@
 /** Checks that typing is grouped into one undo step per word. */
 import { describe, expect, it } from 'vitest'
-import { _pressed, continuesTyping } from './typingGroup'
+import { _pressed, continuesTyping, typedLastIn } from './typingGroup'
 
 const field = { tagName: 'INPUT', type: 'text' } as unknown as Element
 const other = { tagName: 'TEXTAREA' } as unknown as Element
@@ -31,5 +31,10 @@ describe('typing undo groups', () => {
     expect(continuesTyping('doc', 22_100, other)).toBe(false)
     expect(continuesTyping('doc', 22_150, button)).toBe(false)
     expect(continuesTyping('doc', 22_200, button)).toBe(false)
+  })
+  it('lets Ctrl+Z in the box typed in last use the app undo', () => {
+    type('ab', field, 30_000)
+    expect(typedLastIn(field)).toBe(true)
+    expect(typedLastIn(other)).toBe(false)
   })
 })

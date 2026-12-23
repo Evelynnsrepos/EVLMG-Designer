@@ -399,6 +399,10 @@
 .home-section:not(.expanded) .project-card-main p {
   -webkit-line-clamp: 1;
 }
+/* Without a picture there is room for more of the description. */
+.home-section:not(.expanded) .project-card-main:not(:has(.project-card-image)) p {
+  -webkit-line-clamp: 3;
+}
 .home-section:not(.expanded) .project-card-image {
   width: calc(100% + 52px);
   margin: -12px -40px 4px -12px;
@@ -471,4 +475,9 @@
   bottom: -40px;
   padding: 12px 0;
   background: var(--bg);
+}
+/* Keyboard users see where they are in the search box. */
+.launcher-search .input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }

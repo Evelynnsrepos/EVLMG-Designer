@@ -332,7 +332,8 @@ export function Launcher() {
                 const folder = folders.find((f) => f.id === sec.id)
                 const list =
                   sec.id === 'recent' ? projects.slice(0, RECENT_COUNT) : sec.id === 'rest' ? projects.filter((p) => !folders.some((f) => f.paths.includes(p.path))) : projects.filter((p) => folder!.paths.includes(p.path))
-                if (sec.id === 'rest' && !list.length) return null
+                // With no sections of your own, "All projects" would only repeat what Recent already shows.
+                if (sec.id === 'rest' && (!list.length || (!folders.length && projects.length <= RECENT_COUNT))) return null
                 const title = folder?.name ?? (sec.id === 'recent' ? UI.recent : folders.length ? UI.notInSection : UI.all)
                 return (
                   <FolderSection key={sec.id} section={sec} sections={sections} title={title} folder={folder} folders={folders} expanded={expanded === sec.id} onExpand={(on) => setExpanded(on ? sec.id : null)}>
@@ -422,7 +423,7 @@ function FolderSection({
       <h2 className="home-section-title" draggable={!expanded} title={UI.dragSection} onDragStart={(e) => e.dataTransfer.setData(SECTION_DRAG, section.id)}>
         <span className="home-section-name">{title}</span>
         <span className="muted launcher-section-count">{children.length}</span>
-        <button ref={menuBtn} className="icon-btn home-section-menu-btn" title={UI.sectionMenu} onClick={() => (setPoint(null), setMenu(!menu))}>
+        <button ref={menuBtn} className="icon-btn home-section-menu-btn" title={folder ? UI.sectionMenu : UI.sectionMenuBuiltIn} onClick={() => (setPoint(null), setMenu(!menu))}>
           <MoreHorizontal size={16} />
         </button>
         {menu && (

@@ -11,7 +11,10 @@ const UI = {
   linux: 'On Linux you can also try Settings > Drawing speed > Graphics card (Linux) > "Older screen handover", then restart the app.',
   report: 'Report on GitHub',
   close: 'Close (it comes back next start)',
+  never: 'Don\'t show again',
+  neverHint: 'Hide this until the graphics card or driver changes',
 }
+const HIDDEN_KEY = 'egd.gpuCard.hiddenFor'
 // WebKitGTK only: the Tauri alpha build (Chromium) has no graphics modes.
 const isLinux = /Linux/.test(navigator.userAgent) && !/Android|Chrome\//.test(navigator.userAgent)
 
@@ -25,9 +28,11 @@ export function gpuIssueUrl(renderer: string, webgl2: boolean, version: string, 
 /** Home screen card when the app draws without the graphics card although nobody chose that (Settings "No graphics card"). */
 export function GpuCard() {
   const [url, setUrl] = useState<string | null>(null)
+  const [g] = useState(gpuInfo)
   useEffect(() => {
-    const g = gpuInfo()
     if (!g.software && g.webgl2) return
+    // "Don't show again" holds for this graphics card; a new card or driver shows it once more.
+    if (localStorage.getItem(HIDDEN_KEY) === g.renderer) return
     void (async () => {
       const mode = isTauri() && isLinux ? await invoke<string>('graphics_mode_get').catch(() => 'auto') : 'default'
       if (mode === 'software') return
@@ -52,6 +57,16 @@ export function GpuCard() {
       <div className="update-card-actions">
         <button className="btn btn-primary" onClick={() => void import('@tauri-apps/plugin-opener').then((o) => o.openUrl(url)).catch(() => window.open(url))}>
           {UI.report}
+        </button>
+        <button
+          className="btn btn-ghost"
+          title={UI.neverHint}
+          onClick={() => {
+            localStorage.setItem(HIDDEN_KEY, g.renderer)
+            hide()
+          }}
+        >
+          {UI.never}
         </button>
       </div>
     </div>

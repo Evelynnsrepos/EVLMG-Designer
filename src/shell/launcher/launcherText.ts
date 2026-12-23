@@ -48,6 +48,7 @@ const EN = {
   deleteSection: 'Delete section',
   dragSection: 'Drag onto another section to move it there',
   sectionMenu: 'Section menu: size, move, rename',
+  sectionMenuBuiltIn: 'Section menu: size, move',
   width: 'Width',
   height: 'Height',
   moveEarlier: 'Move earlier',
@@ -175,6 +176,7 @@ const DE: Partial<typeof EN> = {
   deleteSection: 'Bereich löschen',
   dragSection: 'Auf einen anderen Bereich ziehen, um ihn dorthin zu verschieben',
   sectionMenu: 'Bereichsmenü: Größe, verschieben, umbenennen',
+  sectionMenuBuiltIn: 'Bereichsmenü: Größe, verschieben', // new, needs review
   width: 'Breite',
   height: 'Höhe',
   moveEarlier: 'Nach vorne',
