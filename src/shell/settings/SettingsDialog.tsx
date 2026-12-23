@@ -368,7 +368,7 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
             <h3>{UI.hints}</h3>
             <label className="settings-check">
               <input type="checkbox" checked={s.hotkeyHints} onChange={(e) => s.update({ hotkeyHints: e.target.checked, hotkeyHintsChosen: true })} />
-              {UI.writingHintsOn}
+              {UI.hintsOn}
             </label>
           </section>
           </div>

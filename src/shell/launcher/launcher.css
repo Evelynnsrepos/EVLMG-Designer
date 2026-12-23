@@ -445,3 +445,30 @@
 .home-section .project-stats span {
   white-space: nowrap;
 }
+/* New Project: tools in the same groups as Add tool, with a "for ..." line. */
+.component-group-heading {
+  margin: 10px 0 6px;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.component-name {
+  display: grid;
+  min-width: 0;
+}
+.component-name small {
+  font-size: 0.78rem;
+  line-height: 1.25;
+}
+.launcher-warn {
+  margin: 0;
+  color: var(--warning, #d08700);
+}
+/* Create stays in reach while the long tool list scrolls. */
+.wizard-footer {
+  position: sticky;
+  bottom: -40px;
+  padding: 12px 0;
+  background: var(--bg);
+}

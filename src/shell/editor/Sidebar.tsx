@@ -343,7 +343,7 @@ export function Sidebar() {
       </div>
 
       <div className="sidebar-bottom">
-        <button className="sidebar-row" title={moreOpen ? UI.fewer : UI.allButtons} aria-expanded={moreOpen} onClick={toggleMore}>
+        <button className="sidebar-row" title={moreOpen ? UI.fewer : UI.allButtons} aria-expanded={moreOpen} data-tour="more" onClick={toggleMore}>
           {moreOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
           {!collapsed && <span>{moreOpen ? UI.showLess : UI.showMore}</span>}
         </button>

@@ -47,12 +47,14 @@ export async function createProject(input: NewProjectInput): Promise<LoadedProje
 
   const base = safeFolderName(name)
   let root = await fs.join(parent, base)
-  for (let n = 2; await fs.exists(root); n++) root = await fs.join(parent, `${base} (${n})`)
+  let suffix = ''
+  for (let n = 2; await fs.exists(root); n++) root = await fs.join(parent, `${base}${(suffix = ` (${n})`)}`)
 
   const t = new Date().toISOString()
   const meta: ProjectMeta = {
     id: newId(),
-    name,
+    // Same name as its folder, so two projects called the same can be told apart.
+    name: name + suffix,
     description: input.description.trim(),
     enabledComponents: [...input.components],
     documents: [],

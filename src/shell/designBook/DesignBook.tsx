@@ -14,6 +14,9 @@ import { articleTitle, findSourceEntity, useArticleRefProvider, useWikiIndex, ty
 import { buildBookHtml, type BookChapter, type BookEntry } from './book'
 import type { CardDoc } from '@/components/card-designer/model'
 import { useDesignBook } from './open'
+import { hasVision, loopEntry, scopeEntry, visionEntry, type VisionLite } from './visionChapter'
+import type { Feature } from '@/components/scope/model'
+import type { LoopDoc } from '@/components/gameplay-loop/model'
 import './designBook.css'
 
 
@@ -51,6 +54,7 @@ interface QuestLite {
   requires: Id[]
 }
 const NO_QUESTS: QuestLite[] = []
+const NO_FEATURES: Feature[] = []
 const OBJECTIVE_VERB: Record<string, string> = { talk: 'Talk to', kill: 'Defeat', collect: 'Collect', reach: 'Go to' }
 
 interface Section {
@@ -64,6 +68,8 @@ function DesignBookDialog({ onClose }: { onClose(): void }) {
   const wiki = useWikiIndex()
   const quests = useDocument<{ quests: QuestLite[] }>('quests', 'quests', () => ({ quests: [] })).data?.quests ?? NO_QUESTS
   const pool = useDocument<{ entries: AssetLite[] }>('asset-pool', 'pool', () => ({ entries: [] })).data?.entries ?? NO_ASSETS
+  const vision = useDocument<VisionLite>('vision', 'vision', () => ({})).data
+  const features = useDocument<{ items?: Feature[] }>('scope', 'scope', () => ({ items: [] })).data?.items ?? NO_FEATURES
   const entityRefs = useEntityRefProvider()
   const articleRefs = useArticleRefProvider()
   const refs = useMemo(() => combineRefProviders(entityRefs, articleRefs), [entityRefs, articleRefs])
@@ -73,6 +79,16 @@ function DesignBookDialog({ onClose }: { onClose(): void }) {
   const sections = useMemo<Section[]>(
     () =>
       [
+        // What the game is comes first: vision, loops and scope.
+        {
+          id: 'vision',
+          title: 'Vision & plan',
+          entries: [
+            ...(hasVision(vision) ? [{ id: 'vision', label: 'Vision & Pillars' }] : []),
+            ...docsOf('gameplay-loop'),
+            ...(features.length ? [{ id: 'scope', label: 'Scope' }] : []),
+          ],
+        },
         ...ENTITY_TYPES.map((t) => ({ id: t, title: ENTITY_LABELS[t].many, entries: all[t].map((e) => ({ id: e.id, label: e.name || 'Untitled' })) })),
         { id: 'wiki', title: 'Wiki', entries: (wiki?.articles ?? []).map((a) => ({ id: a.id, label: articleTitle(a, all) })) },
         { id: 'writer', title: 'Writing', entries: (meta?.documents ?? []).filter((d) => d.type === 'writer').map((d) => ({ id: d.id, label: d.title })) },
@@ -82,7 +98,7 @@ function DesignBookDialog({ onClose }: { onClose(): void }) {
         { id: 'card-designer', title: 'Cards', entries: docsOf('card-designer') },
         { id: 'vector', title: 'Icons', entries: docsOf('vector') },
       ].filter((s) => s.entries.length > 0),
-    [all, wiki, meta, quests, pool],
+    [all, wiki, meta, quests, pool, vision, features],
   )
 
   const [title, setTitle] = useState(meta?.name ?? 'Design Book')
@@ -139,7 +155,17 @@ function DesignBookDialog({ onClose }: { onClose(): void }) {
       const ids = new Set(picked(s).map((en) => en.id))
       if (!ids.size) continue
       const entries: BookEntry[] = []
-      if ((ENTITY_TYPES as readonly string[]).includes(s.id)) {
+      if (s.id === 'vision') {
+        if (ids.has('vision') && vision) entries.push(visionEntry(vision))
+        for (const d of meta?.documents ?? []) {
+          if (d.type !== 'gameplay-loop' || !ids.has(d.id)) continue
+          const loop = loopEntry(d.title, await loadDocumentNow<LoopDoc>(root, 'gameplay-loop', d.id, () => ({ nodes: [], branches: [], timed: false })))
+          if (loop) entries.push(loop)
+        }
+        const pillarName = (id: Id | null) => (id ? (vision?.pillars ?? []).find((p) => p.id === id)?.title ?? '' : '')
+        const scope = ids.has('scope') ? scopeEntry(features, pillarName) : null
+        if (scope) entries.push(scope)
+      } else if ((ENTITY_TYPES as readonly string[]).includes(s.id)) {
         for (const e of all[s.id as EntityType]) if (ids.has(e.id)) entries.push(await entityEntry(e))
       } else if (s.id === 'wiki') {
         for (const a of wiki?.articles ?? []) {
@@ -276,7 +302,7 @@ function DesignBookDialog({ onClose }: { onClose(): void }) {
           <input className="input" value={subtitle} onChange={(e) => setSubtitle(e.target.value)} placeholder="e.g. Pitch draft, version 2" />
         </label>
         <div className="dbook-sections">
-          {sections.length === 0 && <p className="dbook-lead">Nothing to put in the book yet.</p>}
+          {sections.length === 0 && <p className="dbook-lead">Nothing to put in the book yet. Write a pitch or pillars on Vision & Pillars, or add characters, wiki pages, quests or writing, and they show up here.</p>}
           {sections.map((s) => {
             const n = picked(s).length
             const keys = s.entries.map((en) => `${s.id}:${en.id}`)
