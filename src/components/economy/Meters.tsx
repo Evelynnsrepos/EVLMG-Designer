@@ -7,11 +7,13 @@ import { localized } from '@/shared/i18n'
 import {
   DEFAULT_PROFILES,
   fuelExample,
+  addMeters,
   meterProfile,
   meterVar,
   moodExample,
   realHoursToFill,
   refillExample,
+  renameMeter,
   simulateMeters,
   stepsOf,
   survivalExample,
@@ -156,7 +158,7 @@ const T = localized(
 
 /** What a Status Effect does, in a few words, for the results. */
 const effectSummary = (e: StatusEffect) =>
-  [...e.stats.map((s) => `${s.stat} ${s.percent > 0 ? '+' : ''}${s.percent}%`), e.tick ? T.ticks(e.tick.amount, e.tick.every, e.tick.heal) : '', e.stops ? T.stops : ''].filter(Boolean).join(', ')
+  [...e.stats.flatMap((s) => [s.percent ? `${s.stat} ${s.percent > 0 ? '+' : ''}${s.percent}%` : '', s.flat ? `${s.stat} ${s.flat > 0 ? '+' : ''}${s.flat}` : '']), e.tick ? T.ticks(e.tick.amount, e.tick.every, e.tick.heal) : '', e.stops ? T.stops : ''].filter(Boolean).join(', ')
 
 /** Missing tools phase 3: the Meters tab of the Economy Simulator. */
 export function Meters({ d, set }: { d: EconomyDoc; set(fn: (d: EconomyDoc) => EconomyDoc): void }) {
@@ -190,7 +192,7 @@ export function Meters({ d, set }: { d: EconomyDoc; set(fn: (d: EconomyDoc) => E
   // Examples add to what is there, so a designer can combine them.
   const addExample = (k: keyof typeof examples) => {
     const e = examples[k][1]()
-    set((x) => ({ ...x, meters: [...(x.meters ?? []), ...(e.meters ?? [])], meterActions: [...(x.meterActions ?? []), ...(e.meterActions ?? [])] }))
+    set((x) => ({ ...x, meters: addMeters(x.meters ?? [], e.meters ?? []), meterActions: [...(x.meterActions ?? []), ...(e.meterActions ?? [])] }))
   }
 
   if (!meters.length)
@@ -226,7 +228,7 @@ export function Meters({ d, set }: { d: EconomyDoc; set(fn: (d: EconomyDoc) => E
         {meters.map((m) => (
           <div key={m.id} className="eco-meter">
             <div className="ld-inline">
-              <input className="input" value={m.name} onChange={(e) => editMeter(m.id, { name: e.target.value })} aria-label={T.meter} />
+              <input className="input" value={m.name} onChange={(e) => set((x) => ({ ...x, meters: renameMeter(x.meters ?? [], m.id, e.target.value) }))} aria-label={T.meter} />
               <span className="muted">{T.start}</span>
               <NumberInput value={m.start} min={0} onChange={(start) => editMeter(m.id, { start })} />
               <span className="muted">{T.max}</span>

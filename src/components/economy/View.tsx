@@ -137,7 +137,11 @@ export default function View({ documentId, active }: PanelProps) {
   )
   const firstCurrency = d.currencies[0]?.id ?? ''
   const formulaInput = (id: string, value: string | undefined, onChange: (v: string) => void, example: string) => (
-    <input className={`input eco-formula${r.formulaErrors[id] ? ' eco-formula-bad' : ''}`} value={value ?? ''} placeholder={example} title={r.formulaErrors[id] ?? UI.formulaFieldTip} aria-label={UI.formula} onChange={(e) => onChange(e.target.value)} />
+    <>
+      <input className={`input eco-formula${r.formulaErrors[id] ? ' eco-formula-bad' : ''}`} value={value ?? ''} placeholder={example} title={r.formulaErrors[id] ?? UI.formulaFieldTip} aria-label={UI.formula} onChange={(e) => onChange(e.target.value)} />
+      {/* A wrong formula says why, and the fixed numbers (still used) stay bright. */}
+      {r.formulaErrors[id] && <span className="eco-warn">{r.formulaErrors[id]}</span>}
+    </>
   )
   const tabButton = (id: typeof tab, label: string, title?: string) => (
     <button role="tab" aria-selected={tab === id} className={`btn btn-ghost${tab === id ? ' on' : ''}`} onClick={() => setTab(id)} title={title}>
@@ -201,7 +205,7 @@ export default function View({ documentId, active }: PanelProps) {
                 </thead>
                 <tbody>
                   {d.sources.map((s) => (
-                    <tr key={s.id} className={s.formula?.trim() ? 'eco-uses-formula' : undefined}>
+                    <tr key={s.id} className={s.formula?.trim() && !r.formulaErrors[s.id] ? 'eco-uses-formula' : undefined}>
                       <td>
                         <input className="input" value={s.name} onChange={(e) => editSource(s.id, { name: e.target.value })} />
                       </td>
@@ -255,7 +259,7 @@ export default function View({ documentId, active }: PanelProps) {
                 </thead>
                 <tbody>
                   {d.sinks.map((s) => (
-                    <tr key={s.id} className={s.formula?.trim() ? 'eco-uses-formula' : undefined}>
+                    <tr key={s.id} className={s.formula?.trim() && !r.formulaErrors[s.id] ? 'eco-uses-formula' : undefined}>
                       <td>
                         <input className="input" value={s.name} onChange={(e) => editSink(s.id, { name: e.target.value })} />
                       </td>

@@ -242,3 +242,10 @@
 :root[data-glass] .eco-picked td {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
+/* The reason under a wrong source/sink formula. */
+.eco-formula + .eco-warn {
+  display: block;
+  max-width: 240px;
+  font-size: 11px;
+  line-height: 1.3;
+}

@@ -340,22 +340,35 @@ export function cardRect(ev: TimelineEvent, lineY: number, card: { lift: number;
 // ---- linked calendar (v0.35) ----
 
 /**
- * Make the main line show the calendar's entries: one event per entry (not
- * repeats), placed by day between the game's start and end (or the first and
+ * Make the main line show the calendar's entries: one event per entry (yearly
+ * ones once per year up to the end, weekly ones not), placed by day between the game's start and end (or the first and
  * last entry). Events no longer in the calendar are removed. Returns the same
  * scene when nothing changed, so it is safe to run on every render.
  */
 export function syncCalendar(scene: Scene<TimelineItem>, c: CalendarDoc): Scene<TimelineItem> {
   const main = mainLine(scene)
   if (!main) return scene
-  const list = (c.entries ?? []).filter((e) => e.onTimeline !== false && (e.repeat ?? 'none') === 'none').map((e) => ({ e, n: dateNumber(c, e) }))
-  const ns = list.map((x) => x.n)
+  const shown = (c.entries ?? []).filter((e) => e.onTimeline !== false && e.repeat !== 'weekly')
+  const ns = shown.map((e) => dateNumber(c, e))
   const lo = c.gameStart ? dateNumber(c, c.gameStart) : Math.min(...ns)
   const hi = c.gameEnd ? dateNumber(c, c.gameEnd) : Math.max(...ns)
+  // Yearly entries show once per year up to the end (the first keeps the entry's id); weekly ones would crowd the line, so they stay off.
+  const list: { e: (typeof shown)[number]; n: number; key: string }[] = []
+  for (const e of shown) {
+    const repeat = e.repeat ?? 'none'
+    if (repeat === 'weekly') continue
+    list.push({ e, n: dateNumber(c, e), key: e.id })
+    for (let k = 1; repeat === 'yearly' && k < 100; k++) {
+      const next = { ...e, year: e.year + k }
+      const n = dateNumber(c, next)
+      if (n > hi) break
+      list.push({ e: next, n, key: `${e.id}#${k}` })
+    }
+  }
   const years = new Set(list.map((x) => x.e.year))
   const xOf = (n: number) => (hi > lo ? clamp((n - lo) / (hi - lo), 0, 1) * main.length : main.length / 2)
   const byEntry = new Map(events(scene).filter((ev) => ev.calendarEntryId).map((ev) => [ev.calendarEntryId!, ev]))
-  const wanted = new Set(list.map((x) => x.e.id))
+  const wanted = new Set(list.map((x) => x.key))
   let changed = false
   const nodes: TimelineItem[] = []
   for (const n of scene.nodes) {
@@ -365,12 +378,12 @@ export function syncCalendar(scene: Scene<TimelineItem>, c: CalendarDoc): Scene<
     }
     nodes.push(n)
   }
-  for (const { e, n } of list) {
+  for (const { e, n, key } of list) {
     const text = `${formatDate(c, e, years.size > 1)} · ${e.title}`
     const x = xOf(n)
-    const old = byEntry.get(e.id)
+    const old = byEntry.get(key)
     if (!old) {
-      nodes.push({ id: newId(), kind: 'tl-event', layerId: main.layerId, lineId: main.id, x, y: 0, text, links: [], calendarEntryId: e.id })
+      nodes.push({ id: newId(), kind: 'tl-event', layerId: main.layerId, lineId: main.id, x, y: 0, text, links: [], calendarEntryId: key })
       changed = true
     } else if (old.text !== text || Math.abs(old.x - x) > 0.01 || old.lineId !== main.id) {
       const i = nodes.indexOf(old)

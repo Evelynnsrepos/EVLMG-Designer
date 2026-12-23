@@ -50,3 +50,10 @@
   gap: 4px;
   font-size: 12px;
 }
+
+/* A condition with no flag, or two flags with one name. */
+.flags-warn {
+  flex-basis: 100%;
+  color: #f08c00;
+  font-size: 12px;
+}

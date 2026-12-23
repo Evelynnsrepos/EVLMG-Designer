@@ -120,3 +120,17 @@ describe('meter simulator fixes', () => {
     for (const e of [moodExample(), fuelExample('g'), refillExample(), survivalExample()]) expect(simulateMeters({ ...base(), ...e }).times.length).toBe(97)
   })
 })
+
+describe('meter names', () => {
+  it('renaming a meter keeps the formulas that use it, and examples added twice get new names', async () => {
+    const { addMeters, renameMeter, moodExample } = await import('./model')
+    const ms = moodExample().meters!
+    const stress = ms.find((m) => m.name === 'Stress')!
+    const renamed = renameMeter(ms, stress.id, 'Gloom load')
+    expect(renamed.some((m) => m.formula?.includes('Gloom_load'))).toBe(ms.some((m) => m.formula?.includes('Stress')))
+    expect(renamed.every((m) => !/\bStress\b/.test(m.formula ?? ''))).toBe(true)
+    const twice = addMeters(ms, moodExample().meters!)
+    expect(new Set(twice.map((m) => m.name)).size).toBe(twice.length)
+    expect(twice.some((m) => m.name === 'Stress 2')).toBe(true)
+  })
+})

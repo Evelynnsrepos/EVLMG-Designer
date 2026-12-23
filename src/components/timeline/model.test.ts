@@ -155,5 +155,8 @@ describe('linked calendar', () => {
     expect(syncCalendar(s1, cal)).toBe(s1)
     const s2 = syncCalendar(s1, { ...cal, entries: [{ ...a, title: 'Begin' }] })
     expect(events(s2).map((e) => e.text)).toEqual(['1 Frostmoon · Begin'])
+    const fest = { ...newDayEntry({ year: 1, month: 5, day: 3 }), title: 'Festival', repeat: 'yearly' as const }
+    const s3 = syncCalendar(createDefaultTimeline().scene, { ...cal, entries: [fest], gameEnd: { year: 3, month: 9, day: 30 } })
+    expect(events(s3).map((e) => e.text).sort()).toEqual(['3 Highsun, year 1 · Festival', '3 Highsun, year 2 · Festival', '3 Highsun, year 3 · Festival'].sort())
   })
 })
