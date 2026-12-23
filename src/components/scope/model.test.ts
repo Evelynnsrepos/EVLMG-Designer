@@ -16,7 +16,7 @@ describe('scope versions', () => {
     let d: ScopeDoc = { ...createScopeDoc(), items: [a], versions: [v] }
     d = addToVersion(d, v.id, { id: 'i1', mark: 'planned', ref: a.id })
     d = addToVersion(d, v.id, { id: 'i2', mark: 'added', feature: own })
-    expect(versionDays(d, d.versions![0])).toEqual({ inScope: 7, added: 2, cut: 0 })
+    expect(versionDays(d, d.versions![0])).toEqual({ inScope: 7, added: 2, cut: 0, moved: 0 })
     expect(notInVersion(d, d.versions![0])).toEqual([])
     expect(versionsOf(d, a.id).map((x) => x.id)).toEqual([v.id])
 

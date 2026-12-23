@@ -99,7 +99,7 @@ export default function View({ active }: PanelProps) {
         <option value={ROADMAP}>Roadmap: all versions</option>
         {versions.map((v) => (
           <option key={v.id} value={v.id}>
-            Version {v.name}
+            Version {v.name.trim() || '(no name)'}
             {v.state === 'shipped' ? ' (shipped)' : ''}
           </option>
         ))}
@@ -169,7 +169,7 @@ export default function View({ active }: PanelProps) {
             }}
             renderCard={(c) => (
               <>
-                <div className="kb-card-title">{c.feature.title}</div>
+                <div className="kb-card-title">{c.feature.title.trim() || <span className="muted">(no name)</span>}</div>
                 <div className="kb-card-meta">
                   <span className="kb-chip">{c.feature.effort}d</span>
                   <span className="kb-chip">{c.feature.status}</span>
@@ -271,11 +271,14 @@ export default function View({ active }: PanelProps) {
           <span className={days.inScope > version.capacity ? 'sc-over' : 'muted'}>
             Planned + added: {days.inScope} of {version.capacity} days{days.inScope > version.capacity ? ` — ${days.inScope - version.capacity} days too many, cut something` : ''}
           </span>
-          <span className="muted">
-            Done: {done} of {inScope.length}
-          </span>
+          {inScope.length > 0 && (
+            <span className="muted">
+              Done: {done} of {inScope.length}
+            </span>
+          )}
           {days.added > 0 && <span className="muted">Added later: {days.added} days</span>}
           {days.cut > 0 && <span className="muted">Cut: {days.cut} days</span>}
+          {days.moved > 0 && <span className="muted">Moved on to a later version: {days.moved} days</span>}
         </div>
         <div className="sc-body">
           <Kanban
@@ -292,7 +295,7 @@ export default function View({ active }: PanelProps) {
             onMove={(id, col, before) => set((x) => editVersion(setMark(x, version.id, id, col as Mark), version.id, (v) => ({ ...v, items: moveCard(v.items, id, before, (i) => i) })))}
             renderCard={(r) => (
               <>
-                <div className="kb-card-title">{r.feature.title}</div>
+                <div className="kb-card-title">{r.feature.title.trim() || <span className="muted">(no name)</span>}</div>
                 <div className="kb-card-meta">
                   <span className="kb-chip">{r.feature.effort}d</span>
                   <span className="kb-chip">{r.feature.status}</span>

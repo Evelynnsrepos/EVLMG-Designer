@@ -254,6 +254,8 @@
 .lv-dock-main {
   flex: 1;
   min-width: 0;
+  /* keep the tileset inside the dock so its last row scrolls into view instead of being cut */
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
@@ -472,4 +474,9 @@
 .lv-toolbar select.input {
   width: auto;
   padding: 3px 6px;
+}
+/* Auto-tile with no marked tiles yet. */
+.lv-warn {
+  color: #f08c00;
+  font-size: 12px;
 }

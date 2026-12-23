@@ -210,6 +210,8 @@ export function readPluginZip(bytes: Uint8Array, source: string): PluginPackage 
 
 /** Write a checked package to the plugins folder (replacing an older version) and load it. */
 export async function installPlugin(pkg: PluginPackage) {
+  // A plugin whose code doesn't even load is not installed (and an older version stays).
+  await checkPluginCode(new TextDecoder().decode(pkg.files[pkg.info.main ?? 'index.js']))
   const fs = getFs()
   const dir = await fs.join(await pluginsDir(), pkg.info.id)
   if (await fs.exists(dir)) await fs.remove(dir)
@@ -221,6 +223,19 @@ export async function installPlugin(pkg: PluginPackage) {
   }
   await fs.writeTextAtomic(await fs.join(dir, 'plugin.json'), JSON.stringify(pkg.info, null, 2))
   await loadAllPluginsAfterChange()
+}
+
+/** Load the plugin's main file once to see that it is valid JavaScript with a default function, before installing. */
+async function checkPluginCode(code: string) {
+  const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))
+  try {
+    const mod = (await import(/* @vite-ignore */ url)) as Partial<PluginModule>
+    if (typeof mod.default !== 'function') throw new Error('it has no "export default function (api)".')
+  } catch (e) {
+    throw new Error(`Not installed: the plugin's code has a mistake (${(e as Error).message}). Ask its maker for a fixed version.`)
+  } finally {
+    URL.revokeObjectURL(url)
+  }
 }
 
 export async function uninstallPlugin(id: string) {

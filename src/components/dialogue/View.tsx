@@ -75,9 +75,9 @@ export default function View({ documentId, active }: PanelProps) {
   const edit = (id: Id, patch: Partial<Line>) => doc.update((x) => ({ ...x, lines: x.lines.map((l) => (l.id === id ? { ...l, ...patch } : l)) }))
   const addLine = (after?: LinkFrom) => {
     const prev = after ? d.lines.find((l) => l.id === after.lineId) : undefined
-    // Alternate speakers: answering a character defaults to the player and back.
-    const line = newLine(prev?.speakerId ? null : (characters[0]?.id ?? null))
-    if (prev?.speakerId) line.speakerName = 'Player'
+    // After a choice (the player's words) the same character answers; otherwise speakers alternate: a character, then the player.
+    const line = after?.choiceId && prev ? { ...newLine(prev.speakerId), speakerName: prev.speakerName } : newLine(prev?.speakerId ? null : (characters[0]?.id ?? null))
+    if (!after?.choiceId && prev?.speakerId) line.speakerName = 'Player'
     doc.update((x) => addLineAfter(x, line, after))
     setSelectedId(line.id)
     setFocusId(line.id)

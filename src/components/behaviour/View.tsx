@@ -8,6 +8,7 @@ import { createAbilitiesDoc, type AbilitiesDoc, type Ability } from '@/component
 import { NumberInput } from '@/shared/calculators'
 import { useEditSession } from '@/shared/calculators/editSession'
 import { useFlags } from '@/shared/flags'
+import { promptDialog } from '@/shared/dialogs'
 import { useLang } from '@/shared/i18n'
 import { Field, useItems } from '@/shared/listDetail'
 import {
@@ -45,6 +46,7 @@ import {
   isState,
   link,
   linksFrom,
+  hhmm,
   minutesOf,
   newGroup,
   newState,
@@ -330,6 +332,11 @@ export default function View({ documentId, active }: PanelProps) {
             }}
           >
             <option value="">{UI.addUser}</option>
+            {enemies.length + characters.length === 0 && (
+              <option value="" disabled>
+                {UI.noUsersYet}
+              </option>
+            )}
             {enemies.length > 0 && (
               <optgroup label={UI.enemies}>
                 {enemies.map((e) => (
@@ -627,11 +634,20 @@ function LinkPanel({
     const u = CONDITION_KINDS.find((k) => k.id === c.mode)?.unit ?? ''
     return u === 'dist' ? d.distanceUnit || 'm' : u === 's' ? UI.seconds : u === 'hour' ? UI.hour : u
   }
+  // Percent and hour numbers have an end; others (distance, seconds, own kinds) don't.
+  const maxOf = (c: Condition) => (unitOf(c) === '%' ? 100 : unitOf(c) === UI.hour ? 24 : undefined)
+  const newFlag = useFlags().add
+  // Arrows out of the same state are checked in order: one that always goes on hides the ones after it.
+  const siblings = d.scene.nodes.filter(isLink).filter((x) => x.fromId === l.fromId && x.id !== l.id)
+  const hiddenBy = siblings.find((x) => (x.priority ?? 0) < (l.priority ?? 0) && condsOf(x).length === 0)
+  const twin = siblings.some((x) => x.toId === l.toId && describeLink(x) === describeLink(l))
   return (
     <section>
       <strong>
         {from} → {to}
       </strong>
+      {hiddenBy && <p className="bh-warn">{UI.neverUsed}</p>}
+      {twin && <p className="bh-warn">{UI.twinArrow}</p>}
       {conds.length > 1 && (
         <Field label={UI.when}>
           <select className="input" value={l.join ?? 'all'} onChange={(e) => onChange({ join: e.target.value as 'all' | 'any' })}>
@@ -691,18 +707,27 @@ function LinkPanel({
             ))}
           {c.mode !== 'var' && unitOf(c) && (
             <Field label={unitOf(c)}>
-              <NumberInput value={c.value} min={0} onChange={(value) => edit(i, { value })} />
+              <NumberInput value={c.value} min={0} max={maxOf(c)} onChange={(value) => edit(i, { value })} />
             </Field>
           )}
           {c.mode === 'flag' && (
             <Field label={UI.flag}>
-              <select className="input" value={c.flagId ?? ''} onChange={(e) => edit(i, { flagId: e.target.value || null })}>
+              <select
+                className="input"
+                value={c.flagId ?? ''}
+                onChange={async (e) => {
+                  if (e.target.value !== '__new') return edit(i, { flagId: e.target.value || null })
+                  const name = (await promptDialog(UI.newFlag, ''))?.trim()
+                  if (name) edit(i, { flagId: newFlag(name).id })
+                }}
+              >
                 <option value="">{UI.pickFlag}</option>
                 {flags.map((f) => (
                   <option key={f.id} value={f.id}>
                     {f.name}
                   </option>
                 ))}
+                <option value="__new">{UI.newFlag}…</option>
               </select>
             </Field>
           )}
@@ -823,6 +848,12 @@ function Routine({ d, set, typing }: { d: BehaviourDoc; set(fn: (d: BehaviourDoc
     drag.current = null
     typing.end()
   }
+  // A new block starts where the day's last block ends (night blocks that run past midnight don't count) and lasts 2 hours.
+  const nextSlot = (bs: RoutineBlock[]) => {
+    const ends = bs.filter((b) => minutesOf(b.to) > minutesOf(b.from)).map((b) => minutesOf(b.to))
+    const from = ends.length ? Math.max(...ends) : 8 * 60
+    return { from: hhmm(from), to: hhmm(Math.min(from + 120, 1439)) }
+  }
   const hasDay = (b: RoutineBlock, k: number) => !b.days?.length || b.days.includes(k)
   const toggleDay = (b: RoutineBlock, k: number) => {
     const have = b.days?.length ? b.days : [0, 1, 2, 3, 4, 5, 6]
@@ -890,10 +921,10 @@ function Routine({ d, set, typing }: { d: BehaviourDoc; set(fn: (d: BehaviourDoc
           {blocks.map((b) => (
             <tr key={b.id}>
               <td>
-                <input className="input" type="time" value={b.from} onChange={(e) => edit(b.id, { from: e.target.value })} aria-label={UI.from} />
+                <input className="input" type="time" value={b.from} onChange={(e) => e.target.value && edit(b.id, { from: e.target.value })} aria-label={UI.from} />
               </td>
               <td>
-                <input className="input" type="time" value={b.to} onChange={(e) => edit(b.id, { to: e.target.value })} aria-label={UI.to} />
+                <input className="input" type="time" value={b.to} onChange={(e) => e.target.value && edit(b.id, { to: e.target.value })} aria-label={UI.to} />
               </td>
               <td>
                 <input className="input" placeholder={UI.where} value={b.place} onFocus={typing.begin} onBlur={typing.end} onChange={(e) => edit(b.id, { place: e.target.value }, true)} />
@@ -930,7 +961,7 @@ function Routine({ d, set, typing }: { d: BehaviourDoc; set(fn: (d: BehaviourDoc
       <div className="ld-inline">
         <button
           className="btn btn-ghost"
-          onClick={() => set((x) => ({ ...x, routine: [...x.routine, { id: newId(), from: blocks.at(-1)?.to || '08:00', to: '12:00', place: UI.exShop, does: UI.exCounter, ...(day !== null ? { days: [day] } : {}) }] }))}
+          onClick={() => set((x) => ({ ...x, routine: [...x.routine, { id: newId(), ...nextSlot(blocks), place: UI.exShop, does: UI.exCounter, ...(day !== null ? { days: [day] } : {}) }] }))}
         >
           <Plus size={14} /> {UI.block}
         </button>

@@ -108,11 +108,13 @@ export function resolveItems(doc: ScopeDoc, v: Version): { item: VersionItem; fe
   })
 }
 
-/** Days of planned + added work and of cut work in a version. */
+/** Days of planned + added work, of cut work, and of work moved on to a later version (kept apart from cut). */
 export function versionDays(doc: ScopeDoc, v: Version) {
   const rows = resolveItems(doc, v)
-  const days = (marks: Mark[]) => rows.filter((r) => marks.includes(r.item.mark)).reduce((s, r) => s + r.feature.effort, 0)
-  return { inScope: days(['planned', 'added']), added: days(['added']), cut: days(['cut']) }
+  const sum = (rs: typeof rows) => rs.reduce((s, r) => s + r.feature.effort, 0)
+  const days = (marks: Mark[]) => sum(rows.filter((r) => marks.includes(r.item.mark)))
+  const cut = rows.filter((r) => r.item.mark === 'cut')
+  return { inScope: days(['planned', 'added']), added: days(['added']), cut: sum(cut.filter((r) => !r.item.movedTo)), moved: sum(cut.filter((r) => r.item.movedTo)) }
 }
 
 /** Versions a full-plan feature is in (not cut there), for its card. */

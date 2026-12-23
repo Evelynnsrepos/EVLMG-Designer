@@ -795,6 +795,7 @@ export default function View({ documentId, active }: PanelProps) {
             <option value="fill">Fill area</option>
           </select>
         )}
+        {tool === 'terrain' && terrain && !Object.keys(terrain.tiles).length && <span className="lv-warn">Mark {terrain.name}'s tiles in the tileset first (Auto-tile panel on the right), or painting shows nothing.</span>}
         {tool === 'scatter' && (
           <>
             <select className="input" aria-label="Scatter with" value={scatterFill ? 'fill' : 'brush'} onChange={(e) => setScatterFill(e.target.value === 'fill')} title="Brush: paint the details on. Fill: click to scatter over a whole connected area.">

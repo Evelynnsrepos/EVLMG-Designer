@@ -13,6 +13,7 @@ import { localized, useLang } from '@/shared/i18n'
 import '@/shared/listDetail/listDetail.css'
 import { FighterDetails } from './Details'
 import { createCombatDoc, CUSTOM_FORMULA, exampleElementalTeam, exampleTurnBoss, newFighter, NOT_A_HIT, PRESET_PREFIX, simulateCombat, summary, SUMMARY_WORDS, type CombatDoc, type CombatResult, type Fighter, type SimAbility } from './model'
+import { openComponent } from '@/shell/editor/actions'
 import './combat.css'
 
 const UI = localized(
@@ -62,6 +63,8 @@ const UI = localized(
     yourFormula: 'Your formula',
     formulaHelp:
       "Attacker: ATK, HP, MAXHP, SPD, CRIT and every extra stat by its name. Target: the same with T_ in front (T_DEF, T_HP). DEF alone is the target's DEF. Buffs change these numbers first. To reuse it in other tools, make it a Damage Calculator preset. Functions: ",
+    noAbilities: 'None yet',
+    noAbilitiesTip: 'Make abilities in Abilities & Spells. Status effects reach a fight through the abilities that apply them.',
     stale: 'You changed the fight since. Press Simulate again for new results.',
     ignoresAttacker: 'This formula uses none of the attacker\'s numbers, so ATK and stats change nothing. Add ATK to it.',
     countsAsZero: (list: string) => `These count as 0: ${list}. Add them as extra stats (open a fighter with the arrow).`,
@@ -124,6 +127,8 @@ const UI = localized(
     yourFormula: 'Deine Formel',
     formulaHelp:
       'Angreifer: ATK, HP, MAXHP, SPD, CRIT und jeder Extra-Wert mit seinem Namen. Ziel: dasselbe mit T_ davor (T_DEF, T_HP). DEF allein ist die DEF des Ziels. Buffs ändern diese Zahlen zuerst. Um sie in anderen Tools zu nutzen, mach eine Vorlage im Schadensrechner daraus. Funktionen: ',
+    noAbilities: 'Noch keine',
+    noAbilitiesTip: 'Lege Fähigkeiten in Fähigkeiten & Zauber an. Statuseffekte kommen über die Fähigkeiten, die sie auslösen, in einen Kampf.',
     stale: 'Du hast den Kampf seitdem geändert. Drücke erneut Simulieren für neue Ergebnisse.',
     ignoresAttacker: 'Diese Formel nutzt keinen Wert des Angreifers, ATK und Werte ändern also nichts. Füge ATK hinzu.',
     countsAsZero: (list: string) => `Diese zählen als 0: ${list}. Füge sie als Extra-Werte hinzu (Kämpfer mit dem Pfeil öffnen).`,
@@ -252,6 +257,7 @@ export default function View({ documentId, active }: PanelProps) {
                         </button>
                       </span>
                     ))}
+                    {abilities.length === 0 && <button className="btn btn-ghost cb-muted" title={UI.noAbilitiesTip} onClick={() => openComponent('abilities')}>{UI.noAbilities}</button>}
                     {abilities.length > 0 && (
                       <select className="input" value="" aria-label={UI.addAbility} onChange={(e) => e.target.value && editFighter(side, f.id, { abilities: [...(f.abilities ?? []), e.target.value] })}>
                         <option value="">+</option>

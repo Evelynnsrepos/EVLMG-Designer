@@ -59,6 +59,8 @@ export default function View({ active }: PanelProps) {
   const [showSettings, setShowSettings] = useState(false)
   const [showChecks, setShowChecks] = useState(false)
   const s = settingsOf(list.doc.data)
+  // "1 point", not "1 points" (the name is the project's own, plural)
+  const pts = (n: number) => `${n} ${(n === 1 ? s.pointsName.replace(/s$/i, '') : s.pointsName).toLowerCase()}`
   const items = list.items
   const a = items.find((x) => x.id === selectedId)
   const sum = summary(items)
@@ -141,12 +143,21 @@ export default function View({ active }: PanelProps) {
             {view === 'overview' ? (
               <Overview items={items} s={s} describe={describe} onOpen={open} />
             ) : items.length ? (
-              <FlowGraph
-                nodes={items.map((x) => ({ id: x.id, label: x.name, sub: [x.grade, `${x.points} ${s.pointsName.toLowerCase()}`, x.needsAllOthers ? 'needs all others' : ''].filter(Boolean).join(' · '), color: kindColor(x.kind), muted: x.hidden }))}
+<>
+                            <FlowGraph
+                nodes={items.map((x) => ({ id: x.id, label: x.name, sub: [x.grade, pts(x.points), x.needsAllOthers ? 'needs all others' : ''].filter(Boolean).join(' · '), color: kindColor(x.kind), muted: x.hidden }))}
                 edges={[...items.flatMap((x) => (x.needs ?? []).map((r) => ({ from: r, to: x.id }))), ...items.filter((x) => x.parentId).map((x) => ({ from: x.parentId!, to: x.id, label: 'parent' }))]}
                 selectedId={selectedId}
                 onSelect={open}
               />
+              <div className="ach-legend">
+                {ACHIEVEMENT_KINDS.filter((k) => items.some((x) => x.kind === k.id)).map((k) => (
+                  <span key={k.id}>
+                    <span className="ld-dot" style={{ background: k.color }} /> {k.label}
+                  </span>
+                ))}
+              </div>
+              </>
             ) : (
               <p className="muted ach-empty">No achievements yet.</p>
             )}
@@ -161,7 +172,7 @@ export default function View({ active }: PanelProps) {
       rows={items.map((x) => ({
         id: x.id,
         label: `${x.hidden ? '🔒 ' : ''}${x.name}`,
-        sub: [x.grade, `${x.points} ${s.pointsName.toLowerCase()}`, s.groups.find((g) => g.id === x.groupId)?.name].filter(Boolean).join(' · '),
+        sub: [x.grade, pts(x.points), s.groups.find((g) => g.id === x.groupId)?.name].filter(Boolean).join(' · '),
         color: kindColor(x.kind),
       }))}
       selectedId={selectedId}

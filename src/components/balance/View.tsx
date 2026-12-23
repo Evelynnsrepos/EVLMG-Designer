@@ -26,10 +26,11 @@ const UI = localized(
     enemies: 'Enemies',
     abilities: 'Abilities',
     stickOut: 'Stick out',
+    noGroup: 'No category',
     stickTitle: 'Numbers that stick out',
     stickHelp: 'Each dot is one entry, each row a rarity or kind. The bar is the typical value of that row. Big red dots are much higher than the rest of their row, big accent dots much lower. Click a dot to open it.',
     stat: 'Number',
-    nOut: (n: number) => ` (${n} stick out)`,
+    nOut: (n: number) => ` (${n} ${n === 1 ? 'sticks' : 'stick'} out)`,
     nothing: 'Nothing sticks out in this number. (A row needs at least four entries before it is compared.)',
     table: (n: number) => `All numbers that stick out, as a table (${n})`,
     entry: 'Entry',
@@ -64,10 +65,11 @@ const UI = localized(
     enemies: 'Gegner',
     abilities: 'Fähigkeiten',
     stickOut: 'Fallen auf',
+    noGroup: 'Ohne Kategorie',
     stickTitle: 'Zahlen, die auffallen',
     stickHelp: 'Jeder Punkt ist ein Eintrag, jede Zeile eine Seltenheit oder Art. Der Strich ist der typische Wert der Zeile. Große rote Punkte sind viel höher als der Rest ihrer Zeile, große farbige Punkte viel niedriger. Klick auf einen Punkt öffnet ihn.',
     stat: 'Zahl',
-    nOut: (n: number) => ` (${n} fallen auf)`,
+    nOut: (n: number) => ` (${n} ${n === 1 ? 'fällt' : 'fallen'} auf)`,
     nothing: 'Bei dieser Zahl fällt nichts auf. (Eine Zeile braucht mindestens vier Einträge für den Vergleich.)',
     table: (n: number) => `Alle auffälligen Zahlen als Tabelle (${n})`,
     entry: 'Eintrag',
@@ -123,7 +125,6 @@ export default function View(_props: PanelProps) {
   const lists = useCustomLists()
 
   const enemyStats = useMemo(() => [...new Set(enemies.flatMap((e) => Object.keys(e.stats)))].sort(), [enemies])
-  const chosen = stat && enemyStats.includes(stat) ? stat : (enemyStats[0] ?? '')
 
   /** Every group of numbers that is compared: one per item stat, enemy stat, ability number and Custom List number field. */
   const sets = useMemo(() => {
@@ -136,7 +137,7 @@ export default function View(_props: PanelProps) {
       const colors: Record<string, string> = {}
       const group = (e: Entity) => {
         const look = entityLook(categories, type, e)
-        const g = look?.value ?? 'all'
+        const g = look?.value ?? UI.noGroup
         if (look?.style.color) colors[g] = look.style.color
         return g
       }
@@ -167,6 +168,9 @@ export default function View(_props: PanelProps) {
   const shown = sets.find((x) => x.key === set) ?? sets.find((x) => x.key === flagged[0]?.key) ?? [...sets].sort((a, b) => b.points.length - a.points.length)[0]
   const rows = useMemo(() => (shown ? strips(shown.points) : []), [shown])
 
+  // The curve opens on the enemy stat with the biggest outlier, where the problem is.
+  const worstEnemyStat = flagged.find((f) => f.type === 'enemy')?.key.slice('enemy:'.length)
+  const chosen = stat && enemyStats.includes(stat) ? stat : (worstEnemyStat ?? enemyStats[0] ?? '')
   const c = useMemo(() => curve(enemies.filter((e) => typeof e.stats[chosen] === 'number').map((e) => ({ id: e.id, name: e.name, value: e.stats[chosen], group: 'all', level: e.levelMin }))), [enemies, chosen])
   const noStats = [...items.filter((i) => !Object.keys(i.stats).length), ...enemies.filter((e) => !Object.keys(e.stats).length)]
   const noDrops = enemies.filter((e) => !e.dropTable.length)
@@ -215,18 +219,6 @@ export default function View(_props: PanelProps) {
         ))}
       </div>
       <div className="bal-tiles">
-        <div className="bal-tile">
-          <b>{items.length}</b>
-          <span>{UI.items}</span>
-        </div>
-        <div className="bal-tile">
-          <b>{enemies.length}</b>
-          <span>{UI.enemies}</span>
-        </div>
-        <div className="bal-tile">
-          <b>{abilities.length}</b>
-          <span>{UI.abilities}</span>
-        </div>
         <div className={`bal-tile ${flagged.length ? 'is-warn' : ''}`}>
           <b>{flagged.length}</b>
           <span>{UI.stickOut}</span>

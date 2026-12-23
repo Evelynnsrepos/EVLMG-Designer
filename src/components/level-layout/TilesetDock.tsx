@@ -35,7 +35,7 @@ interface Props {
 export function TilesetDock(p: Props) {
   const [floating, setFloating] = useState(false)
   const [pos, setPos] = useState({ x: 60, y: 80 })
-  const [height, setHeight] = useState(260)
+  const [height, setHeight] = useState(320)
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<'name' | 'added'>('name')
   const [closed, setClosed] = useState<Record<string, boolean>>({})
