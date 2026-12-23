@@ -96,6 +96,12 @@ function EscHint() {
   }, [])
   // The tour explains Esc itself, so the tip waits until it is over.
   const touring = useHelp((s) => s.tour !== null)
+  // It sits over the bottom of the tools, so it goes away by itself once it was read.
+  useEffect(() => {
+    if (!shown || touring) return
+    const t = setTimeout(dismissEscHint, 20_000)
+    return () => clearTimeout(t)
+  }, [shown, touring])
   if (!shown || touring) return null
   return (
     <div className="esc-hint" role="note">

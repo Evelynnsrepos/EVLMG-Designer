@@ -92,7 +92,7 @@ export default function View({ active }: PanelProps) {
           <div key={i} className="vi-usp">
             <span>{i + 1}</span>
             <input className="input" placeholder="A unique selling point" value={u} onChange={(e) => set({ usps: d.usps.map((x, j) => (j === i ? e.target.value : x)) })} />
-            <button className="icon-btn" aria-label="Remove" onClick={() => set({ usps: d.usps.filter((_, j) => j !== i) })}>
+            <button className="icon-btn" aria-label="Remove selling point" onClick={() => set({ usps: d.usps.filter((_, j) => j !== i) })}>
               <X size={13} />
             </button>
           </div>
@@ -134,7 +134,7 @@ export default function View({ active }: PanelProps) {
           <div key={r.id} className="vi-usp">
             <input className="input" style={{ width: 200 }} placeholder="Game, film, book…" value={r.name} onChange={(e) => set({ references: d.references.map((x) => (x.id === r.id ? { ...x, name: e.target.value } : x)) })} />
             <input className="input" placeholder="What we take from it" value={r.takeaway} onChange={(e) => set({ references: d.references.map((x) => (x.id === r.id ? { ...x, takeaway: e.target.value } : x)) })} />
-            <button className="icon-btn" aria-label="Remove" onClick={() => set({ references: d.references.filter((x) => x.id !== r.id) })}>
+            <button className="icon-btn" aria-label="Remove reference" onClick={() => set({ references: d.references.filter((x) => x.id !== r.id) })}>
               <X size={13} />
             </button>
           </div>

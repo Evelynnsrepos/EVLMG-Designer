@@ -28,6 +28,16 @@ export function continuesTyping(key: string, now = Date.now(), el: Element | nul
   return same
 }
 
+/**
+ * The browser's own undo in a plain text box goes letter by letter, and it does not know
+ * about the app's steps. When the box is the one whose typing made the last document change,
+ * Ctrl+Z there uses the app's undo (word by word). Rich text editors keep their own undo.
+ */
+export function typedLastIn(el: EventTarget | null): boolean {
+  const tag = (el as Element | null)?.tagName
+  return (tag === 'INPUT' || tag === 'TEXTAREA') && !!last && last.el === el
+}
+
 /** Test helper: as if a key was just pressed. */
 export function _pressed(key: string) {
   keyEndsWord = key === 'Enter' || WORD_END.test(key)

@@ -76,6 +76,24 @@ export function Sidebar() {
   usePlugins((s) => s.installed) // re-render when plugin tools come and go
   const askProject = useSettings((s) => s.askProject)
   const mapKey = useSettings((s) => s.shortcuts['app.map'])?.[0] ?? defaultKeys('app.map')[0]
+  /** The Add tool menu opens below the button, or above it when there is more room there. */
+  const openAddAt = (button: HTMLElement) => {
+    const r = button.getBoundingClientRect()
+    const below = window.innerHeight - r.bottom
+    setAddOpen(below >= r.top || below > 480 ? { left: r.left + 4, top: r.bottom, maxHeight: below - 8 } : { left: r.left + 4, bottom: window.innerHeight - r.top, maxHeight: r.top - 8 })
+  }
+  // Ctrl+K asks for one of the sidebar's menus or dialogs (Git sync answers in its own row).
+  useEffect(() => {
+    if (!ask || ask === 'git') return
+    useSidebarAsk.setState({ ask: null })
+    if (ask === 'share') setShareOpen(true)
+    else if (ask === 'look') setThemeOpen(true)
+    else if (ask === 'backups') setBackupsOpen(true)
+    else {
+      const button = document.querySelector<HTMLElement>('[data-tour="add-component"]')
+      if (button) openAddAt(button)
+    }
+  }, [ask])
   if (!meta) return null
   const collapsed = meta.sidebarCollapsed
   const favorites = meta.favorites ?? []
@@ -131,29 +149,14 @@ export function Sidebar() {
   }
   const available = allManifests().filter((m) => !meta.enabledComponents.includes(m.type) && shownTool(m.type, askProject))
 
-  /** The Add tool menu opens below the button, or above it when there is more room there. */
-  const openAddAt = (button: HTMLElement) => {
-    const r = button.getBoundingClientRect()
-    const below = window.innerHeight - r.bottom
-    setAddOpen(below >= r.top || below > 480 ? { left: r.left + 4, top: r.bottom, maxHeight: below - 8 } : { left: r.left + 4, bottom: window.innerHeight - r.top, maxHeight: r.top - 8 })
-  }
   const openAdd = (e: React.MouseEvent<HTMLButtonElement>) => openAddAt(e.currentTarget)
-  // Ctrl+K asks for one of the sidebar's menus or dialogs (Git sync answers in its own row).
-  useEffect(() => {
-    if (!ask || ask === 'git') return
-    useSidebarAsk.setState({ ask: null })
-    if (ask === 'share') setShareOpen(true)
-    else if (ask === 'look') setThemeOpen(true)
-    else if (ask === 'backups') setBackupsOpen(true)
-    else {
-      const button = document.querySelector<HTMLElement>('[data-tour="add-component"]')
-      if (button) openAddAt(button)
-    }
-  }, [ask])
   const addTool = async (m: ComponentManifest) => {
     setAddOpen(null)
     if (!BACKGROUND_TOOLS.includes(m.type) && (await toolHasContent(m.type))) setRestoring(m)
-    else useProjectStore.getState().enableComponent(m.type)
+    else {
+      useProjectStore.getState().enableComponent(m.type)
+      openComponent(m.type)
+    }
   }
   const finishRestore = async (choice: RestoreChoice) => {
     const m = restoring
@@ -161,6 +164,7 @@ export function Sidebar() {
     if (!m || !choice) return
     if (choice === 'delete') await deleteToolContent(m.type)
     useProjectStore.getState().enableComponent(m.type)
+    openComponent(m.type)
   }
   const closeTool = async (m: ComponentManifest) => {
     setToolMenu(null)
