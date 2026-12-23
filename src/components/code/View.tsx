@@ -31,11 +31,14 @@ const T = {
     '3. Press F5 to run the game. What it prints shows up below, and errors jump to their line when you click them.',
   ],
   noFile: 'Pick a file on the left.',
+  folderMissing: (path: string) => `There is no folder at ${path}. Check the path and open it again.`,
+  noGodotFile: 'This folder has no project.godot, so it may not be a Godot game. You can still edit its files.',
   output: 'Output',
   noScene: 'No scene found for this file. Open a .tscn file, or a script that has a scene with the same name next to it.',
   noGodot: 'Godot was not found on this computer. Use "Find Godot" and pick the Godot program.',
   notGodot: 'That file did not answer like Godot. Pick the Godot program itself.',
-  desktopOnly: 'Running the game and Godot\'s help need the desktop app.',
+  desktopOnly: 'Running the game and Godot\'s help (errors, completion) need the desktop app.',
+  desktopShort: 'Godot help needs the desktop app',
   effect: 'Combo mode',
   sound: 'Combo mode sound',
   link: { off: 'Godot not connected', starting: 'Connecting to Godot…', on: 'Godot connected' } satisfies Record<GodotLink, string>,
@@ -360,6 +363,8 @@ function CodeTool({ id, data, update }: { id: Id; data: CodeDoc; update: (recipe
   const pickFolder = async () => {
     const path = await fs.pickFolder('Choose your game folder (the one with project.godot)')
     if (!path) return
+    if (!(await fs.exists(path).catch(() => false))) return say(T.folderMissing(path), 'err')
+    if (!(await fs.exists(await fs.join(path, 'project.godot')).catch(() => false))) say(T.noGodotFile)
     await saveAll()
     setLocal(saveLocal({ folders: { ...localRef.current.folders, [id]: path } }))
     if (!data.folder.path) update((d) => ({ ...d, folder: { path } }), { undoable: false })
@@ -469,8 +474,8 @@ function CodeTool({ id, data, update }: { id: Id; data: CodeDoc; update: (recipe
             <button className="btn" onClick={stop} disabled={!running} {...keyHint('f8')}>
               <Square size={15} /> {T.stop}
             </button>
-            <button className={`code-pill is-${link}`} onClick={() => (godot ? void connect(godot.program) : void pickGodot())} title={godot ? `${godot.version}. Click to connect again.` : T.noGodot}>
-              {godot || !canRun() ? T.link[link] : T.findGodot}
+            <button className={`code-pill is-${link}`} onClick={() => (godot ? void connect(godot.program) : void pickGodot())} title={!canRun() ? T.desktopOnly : godot ? `${godot.version}. Click to connect again.` : T.noGodot}>
+              {!canRun() ? T.desktopShort : godot ? T.link[link] : T.findGodot}
             </button>
           </>
         )}
@@ -514,7 +519,8 @@ function CodeTool({ id, data, update }: { id: Id; data: CodeDoc; update: (recipe
           )}
           <div className="code-editor-box">
             {/* The editor lives here; Combo mode adds its sparks and counter on top. */}
-            <div className="code-editor" ref={hostRef} />
+            {/* Coders press Esc a lot (closing completions, search): inside the code it never opens Layout Mode. */}
+            <div className="code-editor" ref={hostRef} onKeyDown={(e) => e.key === 'Escape' && e.preventDefault()} />
             {!folder ? (
               <div className="code-empty">
                 <h2>{T.noFolderTitle}</h2>

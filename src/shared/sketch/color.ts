@@ -115,7 +115,27 @@ export function colorName(hex: string): string {
       best = name
     }
   }
-  return best
+  // Close to a named colour (about 8 steps per channel): that name. Otherwise a plain name from hue and lightness,
+  // so a brown is never called "Dim grey".
+  return bestD < 700 ? best : plainName(r, g, b)
+}
+
+/** "Light green", "Brown", "Greyish purple"…: hue family plus how light and how grey. */
+function plainName(r: number, g: number, b: number): string {
+  const max = Math.max(r, g, b) / 255
+  const min = Math.min(r, g, b) / 255
+  const l = (max + min) / 2
+  const s = max === min ? 0 : (max - min) / (1 - Math.abs(2 * l - 1))
+  if (s < 0.1) return l < 0.15 ? 'Black' : l > 0.9 ? 'White' : l < 0.4 ? 'Dark grey' : l > 0.65 ? 'Light grey' : 'Grey'
+  const [h] = hexToHsb(`#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`)
+  let hue = h < 15 || h >= 345 ? 'red' : h < 45 ? 'orange' : h < 70 ? 'yellow' : h < 165 ? 'green' : h < 195 ? 'teal' : h < 255 ? 'blue' : h < 290 ? 'purple' : 'pink'
+  if ((hue === 'orange' || hue === 'red') && (l < 0.5 || s < 0.4) && h > 5) hue = 'brown'
+  if (hue === 'yellow' && l < 0.4) hue = 'olive'
+  if (hue === 'purple' && l > 0.6 && s < 0.5) return 'Lavender'
+  const tone = l < 0.3 ? 'dark ' : l > 0.6 ? 'light ' : ''
+  const grey = s < 0.25 && hue !== 'brown' ? 'greyish ' : ''
+  const name = `${tone}${grey}${hue}`
+  return name[0].toUpperCase() + name.slice(1)
 }
 
 /** Main colours of an image (RGBA bytes) by median cut; transparent pixels are skipped. */

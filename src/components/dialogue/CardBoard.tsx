@@ -13,6 +13,7 @@ const C = {
   newFromChoice: 'New line for this choice',
   drag: 'Drag onto a card to connect, or onto empty space for a new line',
   unlink: 'End the conversation here instead',
+  goTo: 'Go to that card',
   details: 'Conditions, flags and voice (side panel)',
   remove: 'Delete line',
   start: 'Start',
@@ -117,9 +118,21 @@ export function CardBoard(p: {
   const Port = ({ from, to }: { from: LinkFrom; to: Id | null }) => (
     <span className="dlg-port-row">
       {to ? (
-        <button className="dlg-target" title={C.unlink} onClick={() => p.onLink(from, null)}>
-          → {shortName(p.speakerOf(byId.get(to)!), byId.get(to)!.text)} <X size={11} />
-        </button>
+        <>
+          <button
+            className="dlg-target"
+            title={`${C.goTo}: ${p.speakerOf(byId.get(to)!)}: ${byId.get(to)!.text}`}
+            onClick={() => {
+              p.onSelect(to)
+              wrap.current?.querySelector(`[data-card="${to}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
+            }}
+          >
+            → {shortName(p.speakerOf(byId.get(to)!), byId.get(to)!.text)}
+          </button>
+          <button className="icon-btn dlg-unlink" title={C.unlink} aria-label={C.unlink} onClick={() => p.onLink(from, null)}>
+            <X size={11} />
+          </button>
+        </>
       ) : (
         <span className="muted dlg-end">{C.end}</span>
       )}

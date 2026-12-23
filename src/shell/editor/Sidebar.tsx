@@ -1,4 +1,4 @@
-import { ArchiveRestore, ArrowLeft, ArrowRight, BookOpen, FolderClosed, FolderOpen, Search, Star, Boxes, ChevronDown, ChevronRight, CircleHelp, House, LayoutDashboard, Network, PanelLeftClose, PanelLeftOpen, Palette, Plus, Gem, Settings, Trash2, Users } from 'lucide-react'
+import { ArchiveRestore, ArrowLeft, ArrowRight, BookOpen, FolderClosed, FolderOpen, Search, Star, Boxes, ChevronDown, ChevronRight, CircleHelp, House, LayoutDashboard, Moon, Network, PanelLeftClose, PanelLeftOpen, Palette, Plus, Gem, Settings, Sun, Trash2, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { newId, type ComponentType, type Id, type SidebarFolder } from '@/core/model'
 import { allManifests, getManifest, type ComponentManifest } from '@/core/registry'
@@ -25,6 +25,7 @@ import { BACKGROUND_TOOLS, deleteToolContent, hideTool, toolHasContent } from '.
 import { defaultKeys, formatCombo } from '@/core/shortcuts'
 import { keyHint } from '@/shared/hotkeyHints'
 import { openToolMap } from '../toolMap/open'
+import { toggleTheme, useTheme } from '../theme'
 import { MOVED_TOOLS, TOOL_GROUPS, toolGroup } from './toolGroups'
 import { groupName, toolUseWhen, UI } from './sidebarText'
 import { useLang } from '@/shared/i18n'
@@ -44,6 +45,7 @@ export function Sidebar() {
   const meta = useProjectStore((s) => s.meta)
   const updateMeta = useProjectStore((s) => s.updateMeta)
   const layoutMode = useAppStore((s) => s.layoutMode)
+  const theme = useTheme()
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [addOpen, setAddOpen] = useState<React.CSSProperties | null>(null)
   const [themeOpen, setThemeOpen] = useState(false)
@@ -76,6 +78,24 @@ export function Sidebar() {
   usePlugins((s) => s.installed) // re-render when plugin tools come and go
   const askProject = useSettings((s) => s.askProject)
   const mapKey = useSettings((s) => s.shortcuts['app.map'])?.[0] ?? defaultKeys('app.map')[0]
+  /** The Add tool menu opens below the button, or above it when there is more room there. */
+  const openAddAt = (button: HTMLElement) => {
+    const r = button.getBoundingClientRect()
+    const below = window.innerHeight - r.bottom
+    setAddOpen(below >= r.top || below > 480 ? { left: r.left + 4, top: r.bottom, maxHeight: below - 8 } : { left: r.left + 4, bottom: window.innerHeight - r.top, maxHeight: r.top - 8 })
+  }
+  // Ctrl+K asks for one of the sidebar's menus or dialogs (Git sync answers in its own row).
+  useEffect(() => {
+    if (!ask || ask === 'git') return
+    useSidebarAsk.setState({ ask: null })
+    if (ask === 'share') setShareOpen(true)
+    else if (ask === 'look') setThemeOpen(true)
+    else if (ask === 'backups') setBackupsOpen(true)
+    else {
+      const button = document.querySelector<HTMLElement>('[data-tour="add-component"]')
+      if (button) openAddAt(button)
+    }
+  }, [ask])
   if (!meta) return null
   const collapsed = meta.sidebarCollapsed
   const favorites = meta.favorites ?? []
@@ -131,29 +151,14 @@ export function Sidebar() {
   }
   const available = allManifests().filter((m) => !meta.enabledComponents.includes(m.type) && shownTool(m.type, askProject))
 
-  /** The Add tool menu opens below the button, or above it when there is more room there. */
-  const openAddAt = (button: HTMLElement) => {
-    const r = button.getBoundingClientRect()
-    const below = window.innerHeight - r.bottom
-    setAddOpen(below >= r.top || below > 480 ? { left: r.left + 4, top: r.bottom, maxHeight: below - 8 } : { left: r.left + 4, bottom: window.innerHeight - r.top, maxHeight: r.top - 8 })
-  }
   const openAdd = (e: React.MouseEvent<HTMLButtonElement>) => openAddAt(e.currentTarget)
-  // Ctrl+K asks for one of the sidebar's menus or dialogs (Git sync answers in its own row).
-  useEffect(() => {
-    if (!ask || ask === 'git') return
-    useSidebarAsk.setState({ ask: null })
-    if (ask === 'share') setShareOpen(true)
-    else if (ask === 'look') setThemeOpen(true)
-    else if (ask === 'backups') setBackupsOpen(true)
-    else {
-      const button = document.querySelector<HTMLElement>('[data-tour="add-component"]')
-      if (button) openAddAt(button)
-    }
-  }, [ask])
   const addTool = async (m: ComponentManifest) => {
     setAddOpen(null)
     if (!BACKGROUND_TOOLS.includes(m.type) && (await toolHasContent(m.type))) setRestoring(m)
-    else useProjectStore.getState().enableComponent(m.type)
+    else {
+      useProjectStore.getState().enableComponent(m.type)
+      openComponent(m.type)
+    }
   }
   const finishRestore = async (choice: RestoreChoice) => {
     const m = restoring
@@ -161,6 +166,7 @@ export function Sidebar() {
     if (!m || !choice) return
     if (choice === 'delete') await deleteToolContent(m.type)
     useProjectStore.getState().enableComponent(m.type)
+    openComponent(m.type)
   }
   const closeTool = async (m: ComponentManifest) => {
     setToolMenu(null)
@@ -291,6 +297,10 @@ export function Sidebar() {
           </button>
           <button className="sidebar-row sidebar-arrange" onClick={openToolMap} title={UI.toolMapHint(mapKey ? formatCombo(mapKey) : '')} aria-label={UI.toolMap} {...keyHint(mapKey)}>
             <Network size={16} />
+          </button>
+          {/* Light / dark without going back to the start screen. */}
+          <button className="sidebar-row sidebar-arrange" onClick={toggleTheme} title={UI.theme} aria-label={UI.theme}>
+            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
           </button>
         </div>
         {!collapsed && <div className="sidebar-project" title={meta.name}>{meta.name}</div>}

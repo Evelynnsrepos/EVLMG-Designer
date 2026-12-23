@@ -422,3 +422,12 @@
 .ach-settings .calc-number {
   width: 90px;
 }
+/* What the colours on the tree mean. */
+.ach-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}

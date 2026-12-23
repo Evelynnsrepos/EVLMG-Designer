@@ -177,6 +177,13 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
     addDocument(type, title) {
       const meta = get().meta!
       const t = new Date().toISOString()
+      // A second "Untitled sketch" becomes "Untitled sketch 2", so new documents can be told apart.
+      const taken = new Set(meta.documents.filter((d) => d.type === type).map((d) => d.title))
+      if (title.startsWith('Untitled') && taken.has(title)) {
+        let n = 2
+        while (taken.has(`${title} ${n}`)) n++
+        title = `${title} ${n}`
+      }
       const doc: DocumentRef = { id: newId(), type, title, createdAt: t, updatedAt: t }
       get().updateMeta({ documents: [...meta.documents, doc] })
       return doc

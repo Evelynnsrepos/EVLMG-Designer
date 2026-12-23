@@ -201,7 +201,9 @@ export function LayersPanel({ host, headerExtra }: { host: LayerHost; headerExtr
     host.adopt(layer.id)
     const from = startArt(start)
     engine.setLayerImage(layer.id, from)
-    update((d) => ({ ...d, layers: insertAbove(d.layers, layer, host.activeId) }))
+    // From the whole picture: the other layers would cover the letters, so they are hidden (same undo step).
+    const hide = (ls: SketchLayer[]) => (start === 'picture' ? ls.map((l) => (l.visible && !isGroup(l) ? { ...l, visible: false } : l)) : ls)
+    update((d) => ({ ...d, layers: insertAbove(hide(d.layers), layer, host.activeId) }))
     host.setActive(layer.id)
     if (from) host.markDirty(layer.id)
   }
@@ -432,7 +434,7 @@ export function LayersPanel({ host, headerExtra }: { host: LayerHost; headerExtr
   const blendLayer = blendMenu && doc.layers.find((l) => l.id === blendMenu.id)
 
   return (
-    <section className="sketch-layers">
+    <section className="sketch-layers" data-tour="sk-layers">
       <div className="sketch-layers-head">
         <h4>{UI.layers}</h4>
         <span className="sketch-spacer" />

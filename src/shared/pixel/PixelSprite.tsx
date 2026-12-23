@@ -44,9 +44,9 @@ export function SpritePicker({ sprite, onChange }: { sprite: SpriteRef | null | 
   const docs = (all ?? []).filter((x) => x.type === 'pixel-art')
   return (
     <label className="ld-inline pixel-sprite-picker" title="An animated sprite from Pixel Art, shown instead of the picture">
-      Sprite
+      Animated sprite
       <select className="input" value={sprite?.doc ?? ''} onChange={(e) => onChange(e.target.value ? { doc: e.target.value } : null)}>
-        <option value="">None</option>
+        <option value="">None (use the picture)</option>
         {docs.map((x) => (
           <option key={x.id} value={x.id}>
             {x.title}

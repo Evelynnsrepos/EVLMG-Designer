@@ -158,7 +158,7 @@ export const newAchievement = (): Achievement => ({
   id: newId(),
   name: 'New achievement',
   description: '',
-  kind: 'challenge',
+  kind: 'misc',
   unlock: '',
   goal: 1,
   points: 10,

@@ -12,7 +12,7 @@ const UI = {
   trimHelp: 'Cuts the see-through border off every frame by the same amount, so the character stays in place.',
   padding: 'Space between frames',
   png: 'PNG + JSON',
-  pngHelp: 'A sheet and a JSON file with where every frame is and how long it shows. Unity: slice the PNG by cell size in the Sprite Editor.',
+  pngHelp: 'A sheet and a JSON file with where every frame is and how long it shows. This PNG also works in Unity (no extra button needed): slice it by cell size in the Sprite Editor.',
   godot: 'Godot 4',
   godotHelp: 'Saves the sheet and a SpriteFrames .tres into egd/sprites/ of your Godot project: use it in an AnimatedSprite2D.',
   gamemaker: 'GameMaker strip',

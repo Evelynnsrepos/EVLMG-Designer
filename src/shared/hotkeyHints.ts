@@ -7,7 +7,8 @@ import { useSettings } from '@/core/state'
  * bottom-left corner. Buttons only carry the key (`{...keyHint(combo)}`); index.css draws it.
  */
 export function keyHint(combo: string | undefined): { 'data-key'?: string } {
-  return combo ? { 'data-key': formatCombo(combo) } : {}
+  // ⇧ instead of "Shift+": the hint must fit under a small button without running into the next one's.
+  return combo ? { 'data-key': formatCombo(combo).replace(/Shift\+/g, '⇧') } : {}
 }
 
 /** Mirrors the setting onto <html data-hotkey-hints> so the CSS can show or hide every hint at once. */

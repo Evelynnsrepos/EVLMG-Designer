@@ -8,6 +8,7 @@ import { useInputSettings } from '@/shared/sketch/inputSettings'
 import { promptDialog } from '@/shared/dialogs'
 import { SendMenu } from '@/shell/editor/SendMenu'
 import { useDrawLock } from './drawLock'
+import { maybeStartTour } from '@/shell/help/help'
 import './sketch-tool.css'
 
 const UI = {
@@ -42,7 +43,7 @@ export default function View({ documentId, active }: PanelProps) {
   const doc = useDocument<SketchToolDoc>('sketch', documentId!, createDoc)
   const title = useProjectStore((s) => s.meta?.documents.find((d) => d.id === documentId)?.title ?? 'Draw')
   if (!doc.data) return null
-  if (!doc.data.started) return <SizePicker onStart={(width, height, cardGuides) => doc.update((d) => ({ ...d, ...createSketchDoc(width, height), cardGuides, started: true }))} />
+  if (!doc.data.started) return <SizePicker onStart={(width, height, cardGuides) => doc.update((d) => ({ ...d, ...createSketchDoc(width, height), cardGuides, started: true }), { undoable: false })} />
   return <Drawing documentId={documentId!} active={active} doc={doc} title={title} />
 }
 
@@ -50,6 +51,7 @@ export default function View({ documentId, active }: PanelProps) {
 function Drawing({ documentId, active, doc, title }: { documentId: string; active: boolean; doc: ReturnType<typeof useDocument<SketchToolDoc>>; title: string }) {
   const lock = useDrawLock(`sketch/${documentId}`, () => flushDocument('sketch', documentId))
   const [ignored, setIgnored] = useState(0)
+  useEffect(() => maybeStartTour('draw'), [])
   if (!doc.data) return null
   const guides = doc.data.cardGuides
   const askers = lock.askers.filter((a) => (a.drawRequest?.at ?? 0) > ignored)

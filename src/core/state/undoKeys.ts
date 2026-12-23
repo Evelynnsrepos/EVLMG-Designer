@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { isShortcut } from '../shortcuts'
+import { typedLastIn } from './typingGroup'
 
 export type UndoRedoAction = 'undo' | 'redo'
 
@@ -25,7 +26,7 @@ export function isTextField(target: EventTarget | null): boolean {
 
 /** Ctrl+Z = undo; Ctrl+Y or Ctrl+Shift+Z = redo (Cmd on macOS), or the user's own keys. Null for other keys or inside text fields. */
 export function undoRedoAction(e: KeyLike): UndoRedoAction | null {
-  if (e.defaultPrevented || isTextField(e.target)) return null
+  if (e.defaultPrevented || (isTextField(e.target) && !typedLastIn(e.target))) return null
   // v0.15: the keys can be changed in Settings.
   if (isShortcut(e, 'app.undo')) return 'undo'
   if (isShortcut(e, 'app.redo')) return 'redo'

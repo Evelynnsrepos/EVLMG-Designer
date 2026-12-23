@@ -1,11 +1,11 @@
-import { Trash2 } from 'lucide-react'
+import { Redo2, Trash2, Undo2 } from 'lucide-react'
 import { useMemo, useState, type KeyboardEvent } from 'react'
 import type { Enemy } from '@/core/model'
 import type { PanelProps } from '@/core/registry'
 import { useDocument, useProjectStore, useUndoRedoKeys } from '@/core/state'
 import { createAbilitiesDoc, type AbilitiesDoc, type Ability } from '@/components/abilities/model'
 import { NumberInput } from '@/shared/calculators'
-import { promptDialog } from '@/shared/dialogs'
+import { confirmDialog, promptDialog } from '@/shared/dialogs'
 import { ImagePicker } from '@/shared/entityList'
 import { localized, useLang } from '@/shared/i18n'
 import { Field, ListDetail, useItems } from '@/shared/listDetail'
@@ -72,6 +72,8 @@ const UI = localized(
     corner: 'on target ↓ / hit →',
     addElement: '+ Element',
     newElement: 'New element',
+    elementExists: '{a} is already in the grid.',
+    intro: 'Effects like Burn, Stun or Wet: how long they last, what they change, and what happens when they meet. Combat fights (through abilities) and Meters use them.',
     stays: 'An element stays on a target for',
     then: '{a} then {b}',
     damageX: 'Damage ×',
@@ -82,7 +84,7 @@ const UI = localized(
     deleteReaction: 'Delete reaction',
     notYet: 'No reaction here yet. Change anything below to make one.',
     effectMeets: 'Effect meets effect',
-    effectMeetsHelp: 'When an effect lands on a target that already has another one: Wet then Chill makes Frozen, Charmed then Scared breaks the charm.',
+    effectMeetsHelp: 'When an effect lands on a target that already has another one: Wet then Freeze could add a longer Freeze, Haste then Exhausted could cancel both.',
     addEffectMeets: '+ Effect meets effect',
     needEffects: 'Make at least one effect first.',
     onTarget: 'Already on the target',
@@ -146,6 +148,8 @@ const UI = localized(
     corner: 'auf dem Ziel ↓ / Treffer →',
     addElement: '+ Element',
     newElement: 'Neues Element',
+    elementExists: '{a} ist schon im Raster.',
+    intro: 'Effekte wie Brennen, Betäubt oder Nass: wie lange sie dauern, was sie ändern und was passiert, wenn sie aufeinandertreffen. Kämpfe (über Fähigkeiten) und Leisten nutzen sie.',
     stays: 'Ein Element bleibt auf dem Ziel für',
     then: '{a}, dann {b}',
     damageX: 'Schaden ×',
@@ -156,7 +160,7 @@ const UI = localized(
     deleteReaction: 'Reaktion löschen',
     notYet: 'Hier gibt es noch keine Reaktion. Ändere unten etwas, um eine zu machen.',
     effectMeets: 'Effekt trifft Effekt',
-    effectMeetsHelp: 'Wenn ein Effekt auf ein Ziel trifft, das schon einen anderen hat: Nass, dann Kälte ergibt Eingefroren, Bezaubert, dann Angst bricht den Zauber.',
+    effectMeetsHelp: 'Wenn ein Effekt auf ein Ziel trifft, das schon einen anderen hat: Nass, dann Einfrieren könnte länger einfrieren, Eile, dann Erschöpft könnte beide aufheben.',
     addEffectMeets: '+ Effekt trifft Effekt',
     needEffects: 'Mach zuerst mindestens einen Effekt.',
     onTarget: 'Schon auf dem Ziel',
@@ -217,12 +221,19 @@ export default function View({ active }: PanelProps) {
             <option value="turns">{UI.turns}</option>
           </select>
         </label>
+        <button className="icon-btn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!doc.canUndo} onClick={doc.undo}>
+          <Undo2 size={15} />
+        </button>
+        <button className="icon-btn" title="Redo (Ctrl+Y)" aria-label="Redo" disabled={!doc.canRedo} onClick={doc.redo}>
+          <Redo2 size={15} />
+        </button>
         {isEmpty && (
           <button className="btn btn-primary" title={UI.examplesTip} onClick={() => doc.update((y) => ({ ...exampleStatusDoc(), unit: y.unit }))}>
             {UI.examples}
           </button>
         )}
       </div>
+      {isEmpty && <p className="muted se-intro">{UI.intro}</p>}
       <datalist id="se-stats">
         {stats.map((s) => (
           <option key={s} value={s} />
@@ -492,10 +503,16 @@ function Reactions({ d, elements, unit, update }: { d: StatusDoc; elements: stri
   }
   const addElement = async () => {
     const name = (await promptDialog(UI.newElement, ''))?.trim()
-    if (name && !elements.some((x) => x.toLowerCase() === name.toLowerCase())) update((x) => ({ ...x, elements: [...x.elements, name] }))
+    if (!name) return
+    const same = elements.find((x) => x.toLowerCase() === name.toLowerCase())
+    if (same) return void confirmDialog({ title: UI.newElement, message: fill(UI.elementExists, { a: same }), confirmLabel: 'OK' })
+    update((x) => ({ ...x, elements: [...x.elements, name] }))
   }
   const addEffectReaction = () => {
-    const [a, b] = [d.items[0], d.items[1] ?? d.items[0]]
+    // Start with a pair that can really meet: no reaction yet, and the second doesn't simply remove the first.
+    const pairs = d.items.flatMap((a) => d.items.filter((b) => b.id !== a.id).map((b) => [a, b] as const))
+    const free = pairs.find(([a, b]) => !b.cancels.includes(a.id) && !a.cancels.includes(b.id) && !d.reactions.some((r) => r.on === 'effect' && r.first === a.id && r.second === b.id))
+    const [a, b] = free ?? pairs[0] ?? [d.items[0], d.items[0]]
     const r: Reaction = { ...newReaction(a.id, b.id), on: 'effect', name: `${a.name} + ${b.name}` }
     update((x) => ({ ...x, reactions: [...x.reactions, r] }))
     setSel({ id: r.id })

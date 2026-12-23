@@ -6,7 +6,7 @@ import { Linkified } from '@/shared/links'
 
 const T = {
   title: 'Git',
-  hint: 'Options for Git sync (Git sync in the sidebar, Open from Git on the start screen). It works with any Git host: GitHub, GitLab, Gitea, Forgejo, Codeberg or your own server.',
+  hint: 'Options for Git sync (Git sync in the sidebar, Import from Git on the start screen). It works with any Git host: GitHub, GitLab, Gitea, Forgejo, Codeberg or your own server.',
   desktopOnly: 'Git sync works in the desktop app.',
   privateOnly: 'Git sync only uses private repositories, so unreleased story and art stay yours. Before it sends anything, it checks that the repository can not be read without a login.',
   check: 'Check a repository address',
@@ -33,7 +33,7 @@ const T = {
 
 const HOST_STEPS = [
   'Make an empty, private repository on your host (on GitLab "Visibility: Private", on Gitea, Forgejo and Codeberg tick "Make repository private"). Leave "Initialize with a README" off.',
-  'Copy its HTTPS address (it ends in .git) and paste it into Git sync or Open from Git, like with GitHub.',
+  'Copy its HTTPS address (it ends in .git) and paste it into Git sync or Import from Git, like with GitHub.',
   'Logging in, GitLab: on Windows, Git for Windows opens a sign-in window by itself. On Mac and Linux, make a personal access token (GitLab: Preferences, Access tokens, with read_repository and write_repository) and use it as the password the first time; or install GitLab CLI from https://gitlab.com/gitlab-org/cli and run "glab auth login".',
   'Logging in, Gitea, Forgejo and Codeberg: make an access token (Settings, Applications, with repository read and write) and use it as the password the first time. Git for Windows remembers it; on Mac and Linux run "git config --global credential.helper store" once, or use an SSH key.',
   'SSH works too: add your SSH key on the host\'s website, then use the SSH address (like git@your-server:you/game.git). The app never asks for a key password, so use a key without one or an ssh-agent.',

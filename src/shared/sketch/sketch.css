@@ -122,7 +122,8 @@
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  border: 1px solid var(--border);
+  /* Mid grey: white swatches show on light themes, black ones on dark themes. */
+  border: 1px solid rgb(128 128 128 / 0.7);
   cursor: pointer;
 }
 .sketch-swatch.is-active {
@@ -302,6 +303,10 @@
   object-fit: cover;
 }
 
+.sketch-sel-buttons {
+  display: inline-flex;
+  gap: 2px;
+}
 .sketch-move-sel {
   display: inline-flex;
   align-items: center;
@@ -744,4 +749,10 @@
   margin: 0;
   font-size: 12px;
   color: var(--text-muted);
+}
+
+/* With the Animation or Page Assist bar at the bottom, the Shortcuts button moves to the top so the bar never hides it. */
+.sketch-stage:has(.sketch-assist) .sketch-shortcuts {
+  bottom: auto;
+  top: 10px;
 }
