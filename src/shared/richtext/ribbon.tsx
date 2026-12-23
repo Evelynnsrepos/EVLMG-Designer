@@ -54,7 +54,7 @@ import {
   Volume2,
   type LucideIcon,
 } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { allLocalFonts, GENERIC_FONTS, systemFonts } from '../fontList'
 import { guessLang } from '../spell/proof'
 import { blockChain, INSERTS, InsertList } from './inserts'
@@ -206,6 +206,25 @@ export function Ribbon({
     ...(inTable ? [{ id: 'table', label: UI.tabs.table }] : []),
   ]
   const own = tabs.find((t) => t.id === tab)
+  // Switching tabs never makes the page jump: the tools area keeps the tallest height seen at this width.
+  const body = useRef<HTMLDivElement>(null)
+  const tallest = useRef({ width: 0, height: 0 })
+  useLayoutEffect(() => {
+    const el = body.current
+    if (!el) return
+    const measure = () => {
+      const width = el.clientWidth
+      el.style.minHeight = ''
+      const height = el.offsetHeight
+      if (width !== tallest.current.width) tallest.current = { width, height }
+      else tallest.current.height = Math.max(tallest.current.height, height)
+      el.style.minHeight = `${tallest.current.height}px`
+    }
+    measure()
+    const ro = new ResizeObserver(() => el.clientWidth !== tallest.current.width && measure())
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [tab])
   return (
     <div className="richtext-ribbon">
       <div className="richtext-ribbon-tabs" role="tablist" aria-label={UI.toolbar}>
@@ -217,7 +236,7 @@ export function Ribbon({
         <span className="richtext-toolbar-spacer" />
         <UndoRedo editor={editor} />
       </div>
-      <div className="richtext-toolbar richtext-ribbon-body" role="toolbar" aria-label={all.find((t) => t.id === tab)?.label}>
+      <div ref={body} className="richtext-toolbar richtext-ribbon-body" role="toolbar" aria-label={all.find((t) => t.id === tab)?.label}>
         {tab === 'home' && <HomeTab editor={editor} />}
         {tab === 'insert' && <InsertTab editor={editor} onImage={onImage} syntax={syntax} />}
         {tab === 'review' && <ReviewTab editor={editor} onFind={onFind} onCheck={onCheck} />}

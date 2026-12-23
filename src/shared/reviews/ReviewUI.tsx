@@ -123,7 +123,7 @@ export function ReviewButton({ target, title }: { target: ReviewTarget; title: s
         }}
       >
         {status && <span className="review-dot" style={{ background: STATUS_COLOR[status] }} />}
-        {status ? STATUS_LABEL[status] : !count && 'Review'}
+        {status ? STATUS_LABEL[status] : !count && 'Team review'}
         {count > 0 && (
           <span className="review-count">
             <MessageSquare size={11} /> {count}

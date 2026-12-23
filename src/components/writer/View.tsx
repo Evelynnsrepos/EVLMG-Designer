@@ -355,7 +355,7 @@ function WordCount({ editor, body: stored, resolve }: { editor: Editor | null; b
   const count = useMemo(() => ({ words: countRichTextWords(body, resolve), chars: richTextToPlainText(body, resolve).length }), [body, resolve])
   return (
     <span className="writer-words" title={UI.stats(count.chars)}>
-      {UI.words(count.words)} · {UI.minutes(Math.max(1, Math.round(count.words / 200)))}
+      {UI.words(count.words)}{count.words ? ` · ${UI.minutes(Math.max(1, Math.round(count.words / 200)))}` : ''}
     </span>
   )
 }
