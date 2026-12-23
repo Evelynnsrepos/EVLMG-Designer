@@ -628,7 +628,7 @@ export function ColorDropBar({ drop, color }: { drop: ColorDrop; color: string }
   if (!drop.continuing && !drop.recolor) return null
   return (
     <div className="sketch-selbar" onPointerDown={(e) => e.stopPropagation()}>
-      <span className="cp-bar-swatch" style={{ background: drop.recolor ? color : (drop.continuing ?? color) }} />
+      <span className="cp-bar-swatch" style={{ background: color }} />
       <span>{UI.dropBar}</span>
       <button className={`btn btn-ghost sketch-small${drop.recolor ? ' is-active' : ''}`} title={UI.recolor} onClick={() => drop.patch({ recolor: !drop.recolor, continuing: drop.continuing ?? color })}>
         Recolor
