@@ -97,7 +97,15 @@ function CodeTool({ id, data, update }: { id: Id; data: CodeDoc; update: (recipe
   useEffect(() => {
     const view = new EditorView({ parent: hostRef.current!, state: EditorState.create({ extensions: EditorView.editable.of(false) }) })
     viewRef.current = view
-    return () => view.destroy()
+    return () => {
+      // Keep the shown file's edits and forget what this editor showed: a remount (dev mode runs effects twice)
+      // gets a fresh, empty editor, which must load the file again instead of being saved over it.
+      const old = shown.current && buffers.current.get(shown.current)
+      if (old) old.state = view.state
+      shown.current = null
+      viewRef.current = null
+      view.destroy()
+    }
   }, [])
 
   const stateOf = (rel: string) => (shown.current === rel ? viewRef.current!.state : buffers.current.get(rel)?.state)
@@ -129,8 +137,7 @@ function CodeTool({ id, data, update }: { id: Id; data: CodeDoc; update: (recipe
   const jump = (entry: DesignEntry) => openComponent(entry.tool, entry.documentId)
 
   const show = async (rel: string, line?: number): Promise<EditorView | null> => {
-    const view = viewRef.current
-    if (!view) return null
+    if (!viewRef.current) return null
     if (!buffers.current.has(rel)) {
       let text: string
       try {
@@ -151,6 +158,9 @@ function CodeTool({ id, data, update }: { id: Id; data: CodeDoc; update: (recipe
       })
       buffers.current.set(rel, { state, saved: state.doc, crlf: text.includes('\r\n') })
     }
+    // Read the editor after the file load: it may have been made anew while we waited.
+    const view = viewRef.current
+    if (!view) return null
     if (shown.current !== rel) {
       const old = shown.current && buffers.current.get(shown.current)
       if (old) old.state = view.state

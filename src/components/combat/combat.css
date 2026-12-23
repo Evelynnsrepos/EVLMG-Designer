@@ -56,7 +56,8 @@
   width: 130px;
 }
 .cb-table .calc-number {
-  width: 70px;
+  /* room for 7 digits (300000 HP) plus the arrows */
+  width: 96px;
 }
 .cb-namecell {
   display: flex;

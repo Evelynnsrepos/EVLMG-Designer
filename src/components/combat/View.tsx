@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, Play, Plus, Sparkles, X } from 'lucide-react'
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import type { Enemy } from '@/core/model'
 import type { PanelProps } from '@/core/registry'
 import { useDocument, useProjectStore, useUndoRedoKeys } from '@/core/state'
@@ -12,7 +12,7 @@ import { confirmDialog } from '@/shared/dialogs'
 import { localized, useLang } from '@/shared/i18n'
 import '@/shared/listDetail/listDetail.css'
 import { FighterDetails } from './Details'
-import { createCombatDoc, CUSTOM_FORMULA, exampleElementalTeam, exampleTurnBoss, newFighter, PRESET_PREFIX, simulateCombat, summary, SUMMARY_WORDS, type CombatDoc, type CombatResult, type Fighter, type SimAbility } from './model'
+import { createCombatDoc, CUSTOM_FORMULA, exampleElementalTeam, exampleTurnBoss, newFighter, NOT_A_HIT, PRESET_PREFIX, simulateCombat, summary, SUMMARY_WORDS, type CombatDoc, type CombatResult, type Fighter, type SimAbility } from './model'
 import './combat.css'
 
 const UI = localized(
@@ -62,6 +62,8 @@ const UI = localized(
     yourFormula: 'Your formula',
     formulaHelp:
       "Attacker: ATK, HP, MAXHP, SPD, CRIT and every extra stat by its name. Target: the same with T_ in front (T_DEF, T_HP). DEF alone is the target's DEF. Buffs change these numbers first. To reuse it in other tools, make it a Damage Calculator preset. Functions: ",
+    stale: 'You changed the fight since. Press Simulate again for new results.',
+    ignoresAttacker: 'This formula uses none of the attacker\'s numbers, so ATK and stats change nothing. Add ATK to it.',
     countsAsZero: (list: string) => `These count as 0: ${list}. Add them as extra stats (open a fighter with the arrow).`,
     results: 'Results',
     wins: (team: string) => `${team} win`,
@@ -122,6 +124,8 @@ const UI = localized(
     yourFormula: 'Deine Formel',
     formulaHelp:
       'Angreifer: ATK, HP, MAXHP, SPD, CRIT und jeder Extra-Wert mit seinem Namen. Ziel: dasselbe mit T_ davor (T_DEF, T_HP). DEF allein ist die DEF des Ziels. Buffs ändern diese Zahlen zuerst. Um sie in anderen Tools zu nutzen, mach eine Vorlage im Schadensrechner daraus. Funktionen: ',
+    stale: 'Du hast den Kampf seitdem geändert. Drücke erneut Simulieren für neue Ergebnisse.',
+    ignoresAttacker: 'Diese Formel nutzt keinen Wert des Angreifers, ATK und Werte ändern also nichts. Füge ATK hinzu.',
     countsAsZero: (list: string) => `Diese zählen als 0: ${list}. Füge sie als Extra-Werte hinzu (Kämpfer mit dem Pfeil öffnen).`,
     results: 'Ergebnis',
     wins: (team: string) => `${team} gewinnt`,
@@ -161,6 +165,9 @@ export default function View({ documentId, active }: PanelProps) {
   useUndoRedoKeys(doc, active)
   const enemies = useProjectStore((s) => s.entities.enemy) as Enemy[]
   const [result, setResult] = useState<CombatResult | null>(null)
+  // The fight the results are for: another fight never shows them, an edited one says they are old.
+  const [ranOn, setRanOn] = useState<CombatDoc | null>(null)
+  useEffect(() => setResult(null), [documentId])
   const [open, setOpen] = useState<string | null>(null)
   // 0.28: fighters use Abilities & Spells, with their formulas and cooldowns.
   const abilities = useItems<Ability, AbilitiesDoc>('abilities', 'abilities', createAbilitiesDoc).items
@@ -187,7 +194,10 @@ export default function View({ documentId, active }: PanelProps) {
     resist: e.resistances,
     abilities: abilities.filter((a) => a.users.includes(e.id)).map((a) => a.id),
   })
-  const run = () => setResult(simulateCombat(d, Date.now(), simAbilities, hasStatus ? status : undefined, presets))
+  const run = () => {
+    setResult(simulateCombat(d, Date.now(), simAbilities, hasStatus ? status : undefined, presets))
+    setRanOn(d)
+  }
   const turns = d.mode === 'turns'
   const unit = turns ? UI.rounds : UI.seconds
   const loadExample = async (make: () => CombatDoc) => {
@@ -230,7 +240,7 @@ export default function View({ documentId, active }: PanelProps) {
                   </td>
                   {(['count', 'hp', 'atk', 'def', 'speed', 'crit', 'critDamage'] as const).map((k) => (
                     <td key={k}>
-                      <NumberInput value={f[k]} min={0} onChange={(v) => editFighter(side, f.id, { [k]: v })} />
+                      <NumberInput value={f[k]} min={k === 'count' ? 1 : 0} onChange={(v) => editFighter(side, f.id, { [k]: v })} />
                     </td>
                   ))}
                   <td className="cb-abilities" title={f.resist && Object.keys(f.resist).length ? `${UI.resistances}: ${Object.entries(f.resist).map(([k, v]) => `${k} ×${v}`).join(', ')}` : undefined}>
@@ -337,7 +347,7 @@ export default function View({ documentId, active }: PanelProps) {
                 )}
                 {libraryFor('damage').map((g) => (
                   <optgroup key={g.id} label={g.name}>
-                    {g.formulas.map((f) => (
+                    {g.formulas.filter((f) => !NOT_A_HIT.has(f.id) || f.id === d.formulaId).map((f) => (
                       <option key={f.id} value={f.id}>
                         {f.name}
                       </option>
@@ -388,8 +398,10 @@ export default function View({ documentId, active }: PanelProps) {
         <section className="cb-card">
           <h3>{UI.results}</h3>
           {!result && <p className="cb-muted">{UI.pressSimulate}</p>}
+          {result && ranOn !== d && <p className="cb-muted">{UI.stale}</p>}
           {result?.error && <p className="cb-bad">{result.error}</p>}
           {result?.missing && <p className="cb-bad">{UI.countsAsZero(result.missing.join('; '))}</p>}
+          {result?.ignoresAttacker && <p className="cb-bad">{UI.ignoresAttacker}</p>}
           {result && !result.error && (
             <>
               <p className="cb-summary">{summary(d, result, UI.summary)}</p>

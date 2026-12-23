@@ -208,3 +208,14 @@
   background: var(--bg-sunken);
   overflow-wrap: anywhere;
 }
+
+/* A number outside its range: red border and a short note; leaving the box puts the nearest allowed number in. */
+.calc-number.is-invalid {
+  border-color: var(--danger);
+}
+.calc-number-note {
+  display: block;
+  color: var(--danger);
+  font-size: 11px;
+  line-height: 1.3;
+}
