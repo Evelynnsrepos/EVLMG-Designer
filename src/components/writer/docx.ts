@@ -1,13 +1,15 @@
 import { strToU8, zipSync } from 'fflate'
 import { normalizeRichText, type LabelResolver, type RichTextDoc } from '@/shared/richtext'
 import { REF_CARD_NODE, REF_NODE, refLabel, targetLabel } from '@/shared/richtext/doc'
+import { anchorInText, type RemarkAttrs, type RemovedPart } from '@/shared/richtext/review'
 import type { WriterPage } from './document'
 
 /**
  * A .docx file from a Writer document (0.35), written by hand: Office Open XML is a zip of a few
  * XML files. Opens in common word processors. Covers what the Writer has: styles,
  * fonts, colours, small caps, lists, tables with merged and coloured cells, page breaks, pictures,
- * header, footer and page numbers. Comments, hidden notes and crossed-out tracked text are left out.
+ * header, footer and page numbers. Comments (with replies) and tracked changes go along as real
+ * comments and tracked changes; hidden %% notes %% are left out.
  */
 
 export interface DocxImage {
@@ -49,6 +51,46 @@ export function richTextToDocx(title: string, body: unknown, page: WriterPage, r
   const notes: string[] = []
   const lists: string[] = []
   let picId = 0
+  /** Comments and tracked changes share one id count, as word processors expect. */
+  let annId = 0
+  const comments: string[] = []
+  /** Comments whose words are still running: our id to the file's id. */
+  const openRemarks = new Map<string, number>()
+  const date = (at: unknown) => (typeof at === 'number' && at > 0 ? ` w:date="${new Date(at).toISOString().replace(/\.\d+Z$/, 'Z')}"` : '')
+  const who = (a: unknown) => esc(clean(String(a || 'Unknown')))
+  const commentPara = (text: string) => `<w:p><w:r><w:t xml:space="preserve">${esc(clean(text))}</w:t></w:r></w:p>`
+  /** Opens and closes comment ranges so they follow the words each comment is on. */
+  const remarksAt = (n: RichTextDoc | null) => {
+    const here = new Map<string, RemarkAttrs>()
+    for (const m of n?.marks ?? []) if (m.type === 'remark' && m.attrs?.id) here.set(m.attrs.id, m.attrs as RemarkAttrs)
+    let out = ''
+    for (const [id, num] of openRemarks)
+      if (!here.has(id)) {
+        out += `<w:commentRangeEnd w:id="${num}"/><w:r><w:commentReference w:id="${num}"/></w:r>`
+        openRemarks.delete(id)
+      }
+    for (const [id, a] of here)
+      if (!openRemarks.has(id)) {
+        const num = annId++
+        openRemarks.set(id, num)
+        const body = [commentPara(a.text ?? ''), ...(a.replies ?? []).map((r) => commentPara(`${r.author || 'Unknown'}: ${r.text}`))].join('')
+        comments.push(`<w:comment w:id="${num}" w:author="${who(a.author)}"${date(a.at)}>${body}</w:comment>`)
+        out += `<w:commentRangeStart w:id="${num}"/>`
+      }
+    return out
+  }
+  /** Text added with track changes on goes inside a tracked insertion. */
+  const tracked = (xml: string, n: RichTextDoc) => {
+    const ins = mark(n, 'insertion')
+    return ins ? `<w:ins w:id="${annId++}" w:author="${who(ins.attrs?.author)}"${date(ins.attrs?.at)}>${xml}</w:ins>` : xml
+  }
+  /** Removed words a paragraph remembers, as a tracked deletion. */
+  const removedXml = (r: RemovedPart) => {
+    const runs = ((r.content ?? []) as RichTextDoc[])
+      .map((c) => (c.type === 'text' ? run(c.text ?? '', c).replace('<w:t xml:space="preserve">', '<w:delText xml:space="preserve">').replace('</w:t>', '</w:delText>') : ''))
+      .join('')
+    return runs ? `<w:del w:id="${annId++}" w:author="${who(r.author)}"${date(r.at)}>${runs}</w:del>` : ''
+  }
 
   const run = (text: string, n: RichTextDoc, extra = '') => {
     const p: string[] = []
@@ -85,11 +127,44 @@ export function richTextToDocx(title: string, body: unknown, page: WriterPage, r
     return `<w:r><w:drawing><wp:inline><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${picId}" name="${name}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${picId}" name="${name}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`
   }
 
-  const inline = (nodes: RichTextDoc[] | undefined): string =>
-    (nodes ?? [])
-      .map((n) => {
-        if (n.type === 'text') return has(n, 'comment') || has(n, 'deletion') ? '' : run(n.text ?? '', n)
-        if (n.type === REF_NODE) return run(refLabel(n, resolve), n, '<w:u w:val="single"/>')
+  const inlineNode = (n: RichTextDoc): string => {
+    if (n.type === 'text') return has(n, 'comment') || has(n, 'deletion') ? '' : remarksAt(n) + tracked(run(n.text ?? '', n), n)
+    return inlineOther(n)
+  }
+  const inline = (nodes: RichTextDoc[] | undefined, removed: RemovedPart[] = []): string => {
+    const list = nodes ?? []
+    if (!removed.length) return list.map(inlineNode).join('')
+    // Each removed part goes back where it was: split the text there (pictures and links count one).
+    const text = list.map((n) => (n.type === 'text' ? (n.text ?? '') : '\ufffc')).join('')
+    const spots = removed.map((r) => ({ at: anchorInText(text, text.length, r), xml: removedXml(r) })).sort((a, b) => a.at - b.at)
+    let pos = 0
+    let out = ''
+    const flush = (upTo: number) => {
+      while (spots.length && spots[0].at <= upTo) out += spots.shift()!.xml
+    }
+    flush(0)
+    for (const n of list) {
+      if (n.type !== 'text') {
+        out += inlineNode(n)
+        flush(++pos)
+        continue
+      }
+      const t = n.text ?? ''
+      let from = 0
+      while (spots.length && spots[0].at < pos + t.length) {
+        const cut = spots[0].at - pos
+        if (cut > from) out += inlineNode({ ...n, text: t.slice(from, cut) })
+        from = Math.max(from, cut)
+        flush(spots[0].at)
+      }
+      if (from < t.length) out += inlineNode({ ...n, text: t.slice(from) })
+      pos += t.length
+      flush(pos)
+    }
+    return out + spots.map((s) => s.xml).join('')
+  }
+  const inlineOther = (n: RichTextDoc): string => {
+        if (n.type === REF_NODE) return remarksAt(n) + run(refLabel(n, resolve), n, '<w:u w:val="single"/>')
         if (n.type === 'hardBreak') return '<w:r><w:br/></w:r>'
         if (n.type === 'footnote') {
           notes.push(String(n.attrs?.note ?? ''))
@@ -97,8 +172,8 @@ export function richTextToDocx(title: string, body: unknown, page: WriterPage, r
         }
         if (n.type === 'image') return picture(n.attrs?.src, n.attrs?.width ?? null)
         return inline(n.content)
-      })
-      .join('')
+  }
+  const removedOf = (n: RichTextDoc) => (Array.isArray(n.attrs?.trackRemoved) ? (n.attrs.trackRemoved as RemovedPart[]) : [])
 
   const para = (content: string, props: string[] = []) => `<w:p>${props.length ? `<w:pPr>${props.join('')}</w:pPr>` : ''}${content}</w:p>`
   /** Alignment, indent and line spacing of a paragraph or heading. */
@@ -124,9 +199,9 @@ export function richTextToDocx(title: string, body: unknown, page: WriterPage, r
     const q = quote ? [`<w:ind w:left="${quote * 567}"/>`, '<w:pBdr><w:left w:val="single" w:sz="12" w:space="8" w:color="999999"/></w:pBdr>'] : []
     switch (n.type) {
       case 'heading':
-        return para(inline(n.content), [`<w:pStyle w:val="Heading${Math.min(6, n.attrs?.level ?? 1)}"/>`, ...blockProps(n)])
+        return para(inline(n.content, removedOf(n)), [`<w:pStyle w:val="Heading${Math.min(6, n.attrs?.level ?? 1)}"/>`, ...blockProps(n)])
       case 'paragraph':
-        return para(inline(n.content), quote ? q : blockProps(n))
+        return para(inline(n.content, removedOf(n)), quote ? q : blockProps(n))
       case 'blockquote':
         return (n.content ?? []).map((c) => block(c, quote + 1)).join('')
       case 'callout': {
@@ -172,7 +247,7 @@ export function richTextToDocx(title: string, body: unknown, page: WriterPage, r
             if (j > 0 || c.type !== 'paragraph') return block(c)
             const box = n.type === 'taskList' ? run(item.attrs?.checked ? '☑ ' : '☐ ', { type: 'text' }) : ''
             const num = n.type === 'taskList' ? [`<w:ind w:left="${(level + 1) * 360}"/>`] : [`<w:numPr><w:ilvl w:val="${level}"/><w:numId w:val="${numId}"/></w:numPr>`]
-            return para(box + inline(c.content), [...num, ...blockProps(c).filter((p) => !p.startsWith('<w:ind'))])
+            return para(box + inline(c.content, removedOf(c)), [...num, ...blockProps(c).filter((p) => !p.startsWith('<w:ind'))])
           })
           .join(''),
       )
@@ -203,6 +278,8 @@ export function richTextToDocx(title: string, body: unknown, page: WriterPage, r
   }
 
   let content = (doc.content ?? []).map((n) => block(n)).join('')
+  // A comment on the very last words ends in a paragraph of its own.
+  if (openRemarks.size) content += para(remarksAt(null))
   if (notes.length) content += para(run('Notes', { type: 'text', marks: [{ type: 'bold' }] })) + notes.map((note, i) => para(run(`${i + 1}. ${note}`, { type: 'text' }))).join('')
 
   // Header and footer; the page number is a field word processors fill in on every page.
@@ -229,6 +306,10 @@ export function richTextToDocx(title: string, body: unknown, page: WriterPage, r
     )
     .join('')}${lists.map((k, i) => `<w:num w:numId="${i + 1}"><w:abstractNumId w:val="${k === 'bullet' ? 0 : 1}"/></w:num>`).join('')}</w:numbering>`
   files['word/numbering.xml'] = strToU8(numbering)
+  if (comments.length) {
+    files['word/comments.xml'] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:comments ${W}>${comments.join('')}</w:comments>`)
+    rels.push('<Relationship Id="rIdComments" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/>')
+  }
   rels.push('<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>')
   rels.push('<Relationship Id="rIdNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>')
 
@@ -249,6 +330,7 @@ export function richTextToDocx(title: string, body: unknown, page: WriterPage, r
     ['/word/document.xml', 'wordprocessingml.document.main'],
     ['/word/styles.xml', 'wordprocessingml.styles'],
     ['/word/numbering.xml', 'wordprocessingml.numbering'],
+    ...(comments.length ? [['/word/comments.xml', 'wordprocessingml.comments']] : []),
     ...(page.header ? [['/word/header1.xml', 'wordprocessingml.header']] : []),
     ...(page.footer || page.numbers ? [['/word/footer1.xml', 'wordprocessingml.footer']] : []),
   ]
