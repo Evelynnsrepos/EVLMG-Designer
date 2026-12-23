@@ -1,4 +1,3 @@
-import { accentNow } from '@/shared/canvas/theme'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { isTauri } from '@/core/fs'
@@ -66,6 +65,7 @@ export function ExportDialog({ d, deckId, title, cards, root, currentId, update,
   const [preview, setPreview] = useState<{ url: string; empty: boolean; w: number; h: number } | null>(null)
   const [warnings, setWarnings] = useState<Warning[]>([])
   const [busy, setBusy] = useState<string | null>(null)
+  const [saved, setSaved] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const hasFoil = allNodes(d).some((n) => n.foil)
   const bleed = exportBleed(d, s)
@@ -117,12 +117,13 @@ export function ExportDialog({ d, deckId, title, cards, root, currentId, update,
             const box = (inset: number, colour: string, dash: number[]) => {
               g.strokeStyle = colour
               g.setLineDash(dash)
-              g.lineWidth = 1.5
+              // Thick enough to still show when the big print picture is shrunk to the preview.
+              g.lineWidth = Math.max(1.5, w / 200)
               for (const x of fold ? [0, w] : [0]) g.strokeRect(x + inset * k, inset * k, w - 2 * inset * k, c.height - 2 * inset * k)
             }
             if (Math.abs(bleed.addedMm) > 0.01) box(bleed.addedMm, '#e5484d', [6, 4])
             box(bleed.totalMm, '#1c1d22', [])
-            box(bleed.totalMm + SAFE_MM, accentNow(), [4, 4])
+            box(bleed.totalMm + SAFE_MM, '#2f6fdd', [12, 8])
             if (fold) {
               g.strokeStyle = '#1c1d22'
               g.setLineDash([3, 3])
@@ -145,9 +146,12 @@ export function ExportDialog({ d, deckId, title, cards, root, currentId, update,
     if (!(await confirmBig(s))) return
     setBusy(mask ? 'foil masks' : targetLabel(s))
     setError(null)
+    setSaved(null)
     try {
       // Only real exports are remembered (not foil masks, not a cancelled save).
-      if ((await runExport({ d, title, cards: chosen, root }, s, mask)) && !mask) update((x) => logExport(x, s, chosen.length), { undoable: false })
+      const done = await runExport({ d, title, cards: chosen, root }, s, mask)
+      if (done) setSaved(mask ? 'foil masks' : targetLabel(s))
+      if (done && !mask) update((x) => logExport(x, s, chosen.length), { undoable: false })
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -491,6 +495,10 @@ export function ExportDialog({ d, deckId, title, cards, root, currentId, update,
           {busy ? (
             <span className="cd-muted" role="status">
               Exporting {busy}…
+            </span>
+          ) : saved ? (
+            <span className="cd-muted cd-saved" role="status">
+              ✓ Saved {saved}
             </span>
           ) : null}
           {error ? (

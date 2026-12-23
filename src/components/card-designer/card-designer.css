@@ -567,7 +567,8 @@
   justify-content: flex-end;
   gap: 8px;
 }
-.cd-export-foot .cd-error {
+.cd-export-foot .cd-error,
+.cd-export-foot [role='status'] {
   margin-right: auto;
 }
 .cd-warning {
