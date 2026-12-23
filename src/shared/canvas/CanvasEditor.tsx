@@ -683,6 +683,11 @@ export function CanvasEditor<N extends NodeBase>(props: CanvasEditorProps<N>) {
   useEffect(() => {
     keys.current = { onKeyDown, onKeyUp }
   })
+  // Opening the tool (e.g. from the sidebar) puts the keyboard on the board, so N, S… work without a click first.
+  useEffect(() => {
+    const a = document.activeElement
+    if (props.active && rootRef.current && !isTypingTarget(a) && !a?.closest('.panel, [role="dialog"]')) rootRef.current.focus({ preventScroll: true })
+  }, [props.active])
   useEffect(() => {
     if (!props.active) return
     const forward = (kind: 'onKeyDown' | 'onKeyUp') => (e: KeyboardEvent) => {

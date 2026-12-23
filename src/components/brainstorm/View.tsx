@@ -42,6 +42,7 @@ import { trimmedAsset } from '@/shared/trimImage'
 
 const TEXT = {
   board: 'Brainstorm board',
+  emptyHint: 'An empty board. Press N and click for a sticky note, I for a pin, S to tie pins together with string, A for an arrow (drawn from note to note, it stays attached). Drop pictures or sounds here too.',
   colors: 'Color',
   auto: 'Automatic color',
   addMedia: 'Add image or audio',
@@ -298,6 +299,7 @@ export default function View({ documentId, active }: PanelProps) {
             .map((n) => <AudioPlayer key={n.id} node={n} url={resolve(n.src)} />)
         }
       />
+      {scene.nodes.length === 0 && !dropping ? <p className="brainstorm-empty">{TEXT.emptyHint}</p> : null}
       {dropping ? <div className="brainstorm-drop">{TEXT.dropHere}</div> : null}
       {message ? (
         <div className="brainstorm-message" role="status">

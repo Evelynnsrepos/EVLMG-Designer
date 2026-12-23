@@ -89,3 +89,21 @@
   font-size: 12px;
   text-shadow: 0 1px 2px #000;
 }
+
+/* Empty board: what to press first */
+.brainstorm-empty {
+  position: absolute;
+  top: 40%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  max-width: 400px;
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  text-align: center;
+  line-height: 1.5;
+  box-shadow: var(--shadow);
+  pointer-events: none;
+}
