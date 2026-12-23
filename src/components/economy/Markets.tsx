@@ -1,6 +1,7 @@
 import { Plus, Rocket, X } from 'lucide-react'
 import { useState } from 'react'
 import { newId, type Id } from '@/core/model'
+import { confirmDialog } from '@/shared/dialogs'
 import { LineChart, NumberInput } from '@/shared/calculators'
 import { localized } from '@/shared/i18n'
 import { crafting, emptyMarket, newSlot, repeatRoute, routes, spaceExample, type Good, type Market, type Place, type Recipe, type Slot } from './market'
@@ -52,6 +53,7 @@ const UI = localized(
     goods: 'Goods',
     basePrice: 'Base price',
     removeGood: 'Remove good',
+    goodAlso: (name: string, n: number) => `${name} is sold or used in ${n} ${n === 1 ? 'place or recipe' : 'places and recipes'}; it goes from there too. You can undo with Ctrl+Z.`,
     addGood: 'Add good',
     newGood: 'New good',
     places: 'Places',
@@ -131,6 +133,7 @@ const UI = localized(
     goods: 'Waren',
     basePrice: 'Grundpreis',
     removeGood: 'Ware entfernen',
+    goodAlso: (name: string, n: number) => `${name} wird an ${n} ${n === 1 ? 'Ort oder in einem Rezept' : 'Orten und Rezepten'} gehandelt oder gebraucht und verschwindet dort auch. Rückgängig mit Strg+Z.`,
     addGood: 'Ware hinzufügen',
     newGood: 'Neue Ware',
     places: 'Orte',
@@ -382,14 +385,16 @@ export function Markets({ d, set, toMoney }: { d: EconomyDoc; set(fn: (d: Econom
                 <button
                   className="icon-btn"
                   aria-label={UI.removeGood}
-                  onClick={() =>
+                  onClick={async () => {
+                    const n = m.places.reduce((a, p) => a + p.slots.filter((s) => s.goodId === g.id).length, 0) + m.recipes.filter((r) => [...r.inputs, ...r.outputs].some((i) => i.goodId === g.id)).length
+                    if (n && !(await confirmDialog({ title: UI.removeGood, message: UI.goodAlso(g.name, n), confirmLabel: UI.removeGood, danger: true }))) return
                     edit((x) => ({
                       ...x,
                       goods: x.goods.filter((o) => o.id !== g.id),
                       places: x.places.map((p) => ({ ...p, slots: p.slots.filter((s) => s.goodId !== g.id) })),
                       recipes: x.recipes.map((r) => ({ ...r, inputs: r.inputs.filter((i) => i.goodId !== g.id), outputs: r.outputs.filter((o) => o.goodId !== g.id) })),
                     }))
-                  }
+                  }}
                 >
                   <X size={13} />
                 </button>

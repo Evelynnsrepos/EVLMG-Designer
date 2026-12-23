@@ -118,6 +118,14 @@
 .eco-table .calc-number {
   width: 110px;
 }
+/* Dropdowns ("Per hour, stacking") and formulas fit their text; the table has room to spare. */
+.eco-table select.input {
+  width: auto;
+  min-width: 110px;
+}
+.eco-table .input.eco-formula {
+  width: 180px;
+}
 .eco-add {
   display: inline-flex;
   align-items: center;

@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { newId } from '@/core/model'
 import type { PanelProps } from '@/core/registry'
 import { useDocument, useUndoRedoKeys } from '@/core/state'
+import { confirmDialog } from '@/shared/dialogs'
 import { LineChart, NumberInput, PresetHeader } from '@/shared/calculators'
 import { localized, useLang } from '@/shared/i18n'
 import '@/shared/listDetail/listDetail.css'
@@ -21,6 +22,7 @@ const UI = localized(
     currencies: 'Currencies',
     startWith: 'start with',
     removeCurrency: 'Remove currency',
+    alsoRemoves: (name: string, n: number) => `Removing ${name} also removes its ${n} income and spending ${n === 1 ? 'row' : 'rows'}. You can undo with Ctrl+Z.`,
     addCurrency: 'Add currency',
     newCurrency: 'Gems',
     sources: 'Sources: where it comes from',
@@ -65,6 +67,7 @@ const UI = localized(
     currencies: 'Währungen',
     startWith: 'Startwert',
     removeCurrency: 'Währung entfernen',
+    alsoRemoves: (name: string, n: number) => `Wenn du ${name} entfernst, gehen auch ${n} ${n === 1 ? 'Einnahme- oder Ausgabezeile' : 'Einnahme- und Ausgabezeilen'} mit. Rückgängig mit Strg+Z.`,
     addCurrency: 'Währung hinzufügen',
     newCurrency: 'Edelsteine',
     sources: 'Quellen: woher es kommt',
@@ -176,7 +179,12 @@ export default function View({ documentId, active }: PanelProps) {
                   <button
                     className="icon-btn"
                     aria-label={UI.removeCurrency}
-                    onClick={() => set((x) => ({ ...x, currencies: x.currencies.filter((o) => o.id !== c.id), sources: x.sources.filter((s) => s.currencyId !== c.id), sinks: x.sinks.filter((s) => s.currencyId !== c.id) }))}
+                    onClick={async () => {
+                      // Its sources and sinks go with it: say so first.
+                      const n = d.sources.filter((s) => s.currencyId === c.id).length + d.sinks.filter((s) => s.currencyId === c.id).length
+                      if (n && !(await confirmDialog({ title: UI.removeCurrency, message: UI.alsoRemoves(c.name, n), confirmLabel: UI.removeCurrency, danger: true }))) return
+                      set((x) => ({ ...x, currencies: x.currencies.filter((o) => o.id !== c.id), sources: x.sources.filter((s) => s.currencyId !== c.id), sinks: x.sinks.filter((s) => s.currencyId !== c.id) }))
+                    }}
                   >
                     <X size={13} />
                   </button>
