@@ -96,7 +96,7 @@ export default function View({ active }: PanelProps) {
           A year has {c.months.length} months and {yearLength(c)} days.
         </p>
         <h3>Weekdays</h3>
-        <input className="input" value={c.weekdays.join(', ')} onChange={(e) => set({ weekdays: e.target.value.split(',').map((w) => w.trim()).filter(Boolean) })} />
+        <ListInput value={c.weekdays} onChange={(weekdays) => set({ weekdays })} />
         <label className="ld-field">
           <span>Year 1 starts on</span>
           <select className="input" value={c.firstWeekday} onChange={(e) => set({ firstWeekday: Number(e.target.value) })}>
@@ -205,7 +205,7 @@ export default function View({ active }: PanelProps) {
         {c.gameStart && c.gameEnd && <p className="muted">The game lasts {dateNumber(c, c.gameEnd) - dateNumber(c, c.gameStart) + 1} days.</p>}
         <label className="ld-field">
           <span>Parts of a day (comma between)</span>
-          <input className="input" value={slots.join(', ')} placeholder="Morning, After school, Evening" onChange={(e) => set({ timeSlots: e.target.value.split(',').map((w) => w.trim()).filter(Boolean) })} />
+          <ListInput value={slots} placeholder="Morning, After school, Evening" onChange={(timeSlots) => set({ timeSlots })} />
         </label>
         <div className="ld-inline">
           <span>Full moon every</span>
@@ -363,6 +363,7 @@ function DayPanel({
           <textarea className="input" rows={2} placeholder="Notes" value={e.notes ?? ''} onChange={(ev) => onEdit(e.id, { notes: ev.target.value })} />
           <label className="ld-inline">
             <input type="checkbox" checked={e.onTimeline !== false} onChange={(ev) => onEdit(e.id, { onTimeline: ev.target.checked })} /> Show on linked timelines
+            {e.repeat === 'weekly' && <span className="muted"> (weekly entries stay off timelines, they would fill them up)</span>}
           </label>
           <button
             className="btn btn-danger cal-add"
@@ -376,5 +377,30 @@ function DayPanel({
         </div>
       )}
     </div>
+  )
+}
+
+/** A comma list ("Dawn, Noon, Dusk") you can type into: the text stays as typed, the list follows it. */
+function ListInput({ value, onChange, placeholder }: { value: string[]; onChange: (v: string[]) => void; placeholder?: string }) {
+  const [text, setText] = useState(value.join(', '))
+  const [seen, setSeen] = useState(value)
+  const parse = (t: string) => t.split(',').map((w) => w.trim()).filter(Boolean)
+  // Follow outside changes (undo, "Use real weekdays") unless the text already means this list.
+  if (seen !== value) {
+    setSeen(value)
+    if (parse(text).join('\n') !== value.join('\n')) setText(value.join(', '))
+  }
+  return (
+    <input
+      className="input"
+      value={text}
+      placeholder={placeholder}
+      onChange={(e) => {
+        setText(e.target.value)
+        const next = parse(e.target.value)
+        if (next.join('\n') !== value.join('\n')) onChange(next)
+      }}
+      onBlur={() => setText(value.join(', '))}
+    />
   )
 }

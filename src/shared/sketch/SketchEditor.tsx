@@ -1,3 +1,4 @@
+import { stickerWatched } from './stickerWatch'
 import {
   Brush as BrushIcon,
   CircleDashed,
@@ -34,7 +35,7 @@ import { importAssetFromBlob, pickAndImportAssets, resolveAssetPath } from '@/co
 import { getFs } from '@/core/fs'
 import { retireAssets } from '@/core/backups'
 import { newId, type Id } from '@/core/model'
-import { flush as flushSave, IDLE_SAVE_MS, scheduleSave, useProjectStore } from '@/core/state'
+import { flush as flushSave, IDLE_SAVE_MS, PAUSE_SAVE_MS, scheduleSave, useProjectStore } from '@/core/state'
 import { saveBinaryFile, safeFileName } from '@/core/export'
 import { alphaBounds, SketchEngine } from './engine'
 import { drawPreview, isAnimatedBrush } from './brushes'
@@ -112,6 +113,9 @@ import { hotwheelChanged, openHotwheel, useHotwheel, type HotAction } from '@/sh
 
 // 3D only loads when the light preview opens.
 const LightPreview = lazy(() => import('./light/LightPreview'))
+
+/** How soon a drawing shown live elsewhere (a Storyboard panel) refreshes its picture after a save. */
+const STICKER_LIVE_MS = 1000
 
 const UI_PRO = {
   rotateLeft: 'Turn view left (,)',
@@ -661,7 +665,8 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
     }
     loadHistory()
     for (const id of [...loaded.current.keys()]) {
-      if (!doc.layers.some((l) => l.id === id)) {
+      // A deleted layer keeps its pixels while undo can still bring it back.
+      if (!doc.layers.some((l) => l.id === id) && !engine.remembers(id)) {
         loaded.current.delete(id)
         engine.dropLayer(id)
       }
@@ -705,13 +710,14 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
     }
     save((d) => ({ ...d, layers: d.layers.map((l) => (saved.has(l.id) ? { ...l, image: saved.get(l.id)! } : l)) }))
     // The sticker (the whole picture) is made less often: a while after the last stroke, and when the app closes.
-    scheduleSave(stickerKey, saveSticker, IDLE_SAVE_MS)
+    // …unless another open tool shows this drawing live (a Storyboard panel): then soon after each save.
+    scheduleSave(stickerKey, saveSticker, stickerWatched(historyId) ? STICKER_LIVE_MS : IDLE_SAVE_MS)
     // Each save writes a new PNG (assets are write-once). The replaced ones are retired, not deleted, so restoring a backup brings them back.
     void retireAssets(root, old)
     void historyFile?.sync(engine)
     await flushDocRef.current?.()
     setSaving(false)
-  }, [root, engine, update])
+  }, [root, engine, update, historyId])
   // Sketch Pro: one save at a time, so an older save never lands after a newer one (and reloads old pixels).
   const flushQueue = useRef<Promise<void>>(Promise.resolve())
   const flush = useCallback(() => (flushQueue.current = flushQueue.current.then(flushNow, flushNow)), [flushNow])
@@ -730,9 +736,10 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
       }
       dirty.current.add(id)
       setVersion(engine.version)
-      scheduleSave(saveKey, flush, IDLE_SAVE_MS)
+      // Shown live in another tool (a Storyboard panel): save after a short pause instead of the long one.
+      scheduleSave(saveKey, flush, stickerWatched(historyId) ? PAUSE_SAVE_MS : IDLE_SAVE_MS)
     },
-    [engine, flush, saveKey, root],
+    [engine, flush, saveKey, root, historyId],
   )
 
   /** A transform was dropped: a 3D object also keeps what it needs to be turned again (saved next to the layer). */
@@ -1005,7 +1012,8 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
     e.currentTarget.setPointerCapture(e.pointerId)
     const p = toDoc(e)
     // After a ColorDrop, clicks keep filling (or recolouring).
-    if (drop.continuing && t !== 'hand' && e.button === 0) return drop.fillAt(p, drop.recolor ? color : drop.continuing)
+    // The fill follows the main colour, like the swatch in the bar.
+    if (drop.continuing && t !== 'hand' && e.button === 0) return drop.fillAt(p, color)
     if (t === 'hand') {
       gesture.current = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y }
     } else if (t === 'layerpick') {
@@ -1279,17 +1287,25 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
     const saved = new Map(doc.layers.map((l) => [l.id, l.image]))
     const layers = (m.which === 'before' ? before : after).map((l) => (saved.has(l.id) ? { ...l, image: saved.get(l.id)! } : l))
     save((d) => ({ ...d, ...fields?.[m.which], layers }))
-    if (activeLayer && !layers.some((l) => l.id === activeLayer.id)) setActiveLayerId(layers.filter((l) => l.kind !== 'group').at(-1)?.id ?? layers[0].id)
+    // A layer that comes back (undo of a delete, redo of an add) is the active one again, and its pixels are saved again.
+    const back = layers.filter((l) => !isGroup(l) && !doc.layers.some((x) => x.id === l.id))
+    for (const l of back) if (hasPixels(l)) markDirty(l.id)
+    const top = back.find((l) => l.kind !== 'mask')
+    if (top) setActiveLayerId(top.id)
+    else if (activeLayer && !layers.some((l) => l.id === activeLayer.id)) setActiveLayerId(layers.filter((l) => l.kind !== 'group').at(-1)?.id ?? layers[0].id)
   }
   const undo = () => {
     // While transforming, Ctrl+Z steps back through the transform first.
     if (xf.active && xf.undo()) return
+    // Undo ends "keep filling", so the next stroke is a stroke again.
+    drop.stop()
     markDirty(engine.undo())
     applyMeta()
     sel.sync()
   }
   const redo = () => {
     if (xf.active && xf.redo()) return
+    drop.stop()
     markDirty(engine.redo())
     applyMeta()
     sel.sync()

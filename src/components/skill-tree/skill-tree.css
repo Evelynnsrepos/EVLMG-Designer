@@ -80,7 +80,8 @@
   align-items: flex-end;
 }
 .skills-image {
-  width: 72px;
+  /* the picture box is 96 px wide; a narrower column let it cover the Name label */
+  width: 96px;
   flex: none;
 }
 .skills-row {

@@ -32,7 +32,7 @@ import { normalizeRichText } from './doc'
 import { ImageFiles, RichImage, type ImageImporter } from './imageExtension'
 import { FindBar, FindText } from './find'
 import { FontMark } from './fontExtension'
-import { SlashMenu } from './inserts'
+import { blockChain, SlashMenu } from './inserts'
 import { FontControls, Ribbon, type RibbonExtras, type RibbonTab } from './ribbon'
 import { reviewExtensions } from './review'
 import { wordExtensions } from './wordExtensions'
@@ -282,7 +282,7 @@ export function RichTextEditor({
   const insertImage = async () => {
     const picked = await pickImage()
     if (!picked || !editor) return
-    editor.chain().focus().setImage({ src: picked.src, alt: picked.alt }).run()
+    blockChain(editor).setImage({ src: picked.src, alt: picked.alt }).run()
     // Keep writing after the picture, instead of typing over it while it is selected.
     if (editor.state.selection.empty === false) editor.commands.setTextSelection(editor.state.selection.to)
   }

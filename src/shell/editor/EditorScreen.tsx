@@ -37,6 +37,13 @@ export function EditorScreen() {
         return
       }
       if (!isShortcut(e, 'app.layout') || e.defaultPrevented) return
+      // An open popup (colour picker, menu) closes first; Layout Mode only on the next Esc.
+      const popup = [...document.querySelectorAll<HTMLElement>('.menu-backdrop')].at(-1)
+      if (popup && e.key === 'Escape') {
+        e.preventDefault()
+        popup.click()
+        return
+      }
       const app = useAppStore.getState()
       app.setLayoutMode(!app.layoutMode)
     }

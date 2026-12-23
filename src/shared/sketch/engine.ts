@@ -1190,6 +1190,13 @@ export class SketchEngine {
     else this.history.pushMeta(layerId, meta)
   }
 
+  /** True while an undo or redo step can still bring this layer (or its pixels) back, so its pixels must stay. */
+  remembers(id: Id): boolean {
+    const has = (ls: unknown) => Array.isArray(ls) && ls.some((l: { id?: Id }) => l?.id === id)
+    const { undo, redo } = this.history.stacks
+    return [...undo, ...redo].some((s) => s.layerId === id || has((s.meta as DocMeta | undefined)?.before) || has((s.meta as DocMeta | undefined)?.after))
+  }
+
   /** True when the step undone or redone last set the selection; the Selector then picks it up. */
   selectionRestored = false
 

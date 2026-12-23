@@ -33,6 +33,7 @@ const UI = localized(
     stops: (h: number) => `This route stops paying after about ${h} hours, because buying and selling moved the prices.`,
     total: (t: string, ph: string) => `In total ${t}, about ${ph} per hour.`,
     toMoney: 'Add as income on the Money tab',
+    neverPays: 'This route never makes money, so there is no income to add',
     toMoneyTip: 'Adds this route as an income source on the Money tab, so it plays together with the rest of the economy',
     trading: (good: string, from: string, to: string) => `Trading ${good}: ${from} to ${to}`,
     crafting: 'Is crafting worth it?',
@@ -111,6 +112,7 @@ const UI = localized(
     stops: (h: number) => `Diese Route lohnt sich nach etwa ${h} Stunden nicht mehr, weil Kaufen und Verkaufen die Preise verschoben haben.`,
     total: (t: string, ph: string) => `Insgesamt ${t}, etwa ${ph} pro Stunde.`,
     toMoney: 'Als Einnahme in Geld übernehmen',
+    neverPays: 'Diese Route bringt nie Geld, es gibt also keine Einnahme',
     toMoneyTip: 'Fügt diese Route als Einnahmequelle im Geld-Tab hinzu, damit sie mit dem Rest der Wirtschaft zusammenspielt',
     trading: (good: string, from: string, to: string) => `Handel mit ${good}: ${from} nach ${to}`,
     crafting: 'Lohnt sich Herstellen?',
@@ -220,9 +222,17 @@ export function Markets({ d, set, toMoney }: { d: EconomyDoc; set(fn: (d: Econom
   const route = all.find((r) => r.key === picked) ?? all[0]
   const rep = route ? repeatRoute(m, route, d.hours) : null
   const crafts = crafting(m)
+  // A player only makes the trips that pay (losing ones wait for stock to refill), so only those count.
+  const routeIncome = rep ? Math.round(rep.profit.reduce((a, p) => a + Math.max(0, p), 0) / Math.max(1, d.hours)) : 0
   const addToMoney = () => {
-    if (!route || !rep || !d.currencies[0]) return
-    set((x) => ({ ...x, sources: [...x.sources, { ...newSource(x.currencies[0].id), name: UI.trading(good(route.goodId), place(route.from), place(route.to)), perHour: Math.round(rep.total / Math.max(1, d.hours)) }] }))
+    if (!route || !rep || !d.currencies[0] || routeIncome <= 0) return
+    const name = UI.trading(good(route.goodId), place(route.from), place(route.to))
+    // Adding the same route again updates its source instead of making a copy.
+    set((x) =>
+      x.sources.some((s) => s.name === name)
+        ? { ...x, sources: x.sources.map((s) => (s.name === name ? { ...s, perHour: routeIncome } : s)) }
+        : { ...x, sources: [...x.sources, { ...newSource(x.currencies[0].id), name, perHour: routeIncome }] },
+    )
     toMoney()
   }
   const ioRows = (r: Recipe, key: 'inputs' | 'outputs') => (
@@ -290,10 +300,10 @@ export function Markets({ d, set, toMoney }: { d: EconomyDoc; set(fn: (d: Econom
                 <h4>{UI.again(good(route.goodId), place(route.from), place(route.to), d.hours)}</h4>
                 <LineChart xs={rep.hours} series={[{ name: UI.profitSeries, values: rep.profit }]} xLabel={UI.hoursPlayed} />
                 <p>
-                  {rep.stopsAt === null ? UI.keepsPaying : <span className="eco-bad">{UI.stops(rep.stopsAt)}</span>} {UI.total(fmt(rep.total), fmt(rep.total / Math.max(1, d.hours)))}
+                  {routeIncome <= 0 ? <span className="eco-bad">{UI.neverPays}.</span> : rep.stopsAt === null ? UI.keepsPaying : <span className="eco-bad">{UI.stops(rep.stopsAt)}</span>} {UI.total(fmt(rep.total), fmt(rep.total / Math.max(1, d.hours)))}
                 </p>
                 {d.currencies[0] && (
-                  <button className="btn eco-add" onClick={addToMoney} title={UI.toMoneyTip}>
+                  <button className="btn eco-add" onClick={addToMoney} disabled={routeIncome <= 0} title={routeIncome > 0 ? UI.toMoneyTip : UI.neverPays}>
                     <Plus size={14} /> {UI.toMoney}
                   </button>
                 )}

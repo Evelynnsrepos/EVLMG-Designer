@@ -67,7 +67,7 @@ import './card-designer.css'
  * values and may change colours and per-card layers for itself.
  */
 export default function View({ documentId, active }: PanelProps) {
-  const doc = useDocument<CardDoc>('card-designer', documentId!, createCardDoc)
+  const doc = useDocument<CardDoc>('card-designer', documentId!, () => createCardDoc(useProjectStore.getState().meta?.name))
   const root = useProjectStore((s) => s.root)
   const title = useProjectStore((s) => s.meta?.documents.find((x) => x.id === documentId)?.title) ?? 'Cards'
   const canvas = useCanvasState()
@@ -196,7 +196,7 @@ export default function View({ documentId, active }: PanelProps) {
     const fieldId = f?.id ?? newId()
     const node: CardImageNode = { id: newId(), kind: 'card-image', layerId, x: 60, y: 120, width: d.widthMm * MM - 120, height: 300, fieldId }
     update((x) => {
-      const y = f ? x : { ...x, fields: [...x.fields, { id: fieldId, name: fresh ? `Picture ${x.fields.length + 1}` : 'Art', kind: 'image' as const }] }
+      const y = f ? x : { ...x, fields: [...x.fields, { id: fieldId, name: fresh ? nextName(x.fields, 'Picture') : 'Art', kind: 'image' as const }] }
       const s = composeScene(y, side, cardId)
       return splitScene(y, side, cardId, { ...s, nodes: [...s.nodes, node] })
     })
@@ -268,8 +268,9 @@ export default function View({ documentId, active }: PanelProps) {
     if (what === 'image') return void addFixedImage(layerId)
     if (what === 'picture') return addPictureField(layerId)
     if (what === 'rect' || what === 'ellipse' || what === 'line') return apiRef.current?.setTool(what)
-    const field = what === 'text' ? null : { id: newId(), kind: what === 'number' ? ('number' as const) : ('text' as const), name: `${what === 'number' ? 'Stat' : 'Field'} ${d.fields.length + 1}` }
-    const node: CardTextNode = { id: newId(), kind: 'card-text', layerId, x: (d.widthMm * MM - 300) / 2, y: (d.heightMm * MM - 60) / 2, width: 300, height: 60, text: field ? `{${field.name}}` : 'Text', fontSize: 32, fontFamily: DEFAULT_FONT, textColor: '#1c1d22' }
+    const field = what === 'text' ? null : { id: newId(), kind: what === 'number' ? ('number' as const) : ('text' as const), name: nextName(d.fields, what === 'number' ? 'Stat' : 'Field') }
+    const spot = freeSpot(scene.nodes, d.widthMm * MM, d.heightMm * MM, 300, 60)
+    const node: CardTextNode = { id: newId(), kind: 'card-text', layerId, ...spot, width: 300, height: 60, text: field ? `{${field.name}}` : 'Text', fontSize: 32, fontFamily: DEFAULT_FONT, textColor: '#1c1d22' }
     update((x) => {
       const y = field ? { ...x, fields: [...x.fields, field] } : x
       const s = composeScene(y, side, cardId)
@@ -687,4 +688,20 @@ const cardTextTool: CanvasTool<CardNode> = {
     const node: CardTextNode = { id: newId(), kind: 'card-text', layerId: api.activeLayerId, x: e.world.x, y: e.world.y, width: 300, height: 60, text: '', fontSize: 32, fontFamily: DEFAULT_FONT, textColor: '#1c1d22' }
     api.editText(node.id, node)
   },
+}
+
+/** Where a new w×h text box sits on the card without covering other text or pictures (the middle if the card is full). */
+export function freeSpot(nodes: readonly CardNode[], cardW: number, cardH: number, w: number, h: number) {
+  const taken = nodes.filter((n) => n.kind === 'card-text' || n.kind === 'card-image' || n.kind === 'image') as (CardNode & { width: number; height: number })[]
+  const margin = 40
+  const free = (x: number, y: number) => taken.every((n) => x + w <= n.x || x >= n.x + n.width || y + h <= n.y || y >= n.y + n.height)
+  for (let y = margin; y + h <= cardH - margin; y += 10) for (const x of [(cardW - w) / 2, margin, cardW - margin - w]) if (free(x, y)) return { x, y }
+  return { x: (cardW - w) / 2, y: (cardH - h) / 2 }
+}
+
+/** "Stat 1", "Stat 2"…: the first number no field uses yet. */
+const nextName = (fields: readonly { name: string }[], base: string) => {
+  let i = 1
+  while (fields.some((f) => f.name === `${base} ${i}`)) i++
+  return `${base} ${i}`
 }
