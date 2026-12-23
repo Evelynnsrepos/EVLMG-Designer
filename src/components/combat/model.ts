@@ -143,6 +143,16 @@ export function parseResist(text: string): Record<string, number> {
 }
 export const resistText = (r?: Record<string, number> | null) => Object.entries(r ?? {}).map(([k, v]) => `${k} ${v}`).join(', ')
 
+/** Names library formulas use for the hit before the formula; the fight fills them with ATK. */
+export const RAW_DAMAGE = ['Damage', 'HitDamage'] as const
+/** Library formulas that don't give the damage of one hit (a score, hits or seconds): not offered in fights. */
+export const NOT_A_HIT = new Set(['crit-value', 'hits-to-defeat', 'time-to-defeat', 'dps', 'dot-dps'])
+/** Whether a formula reads any of the attacker's numbers (else ATK changes nothing). */
+export const usesAttacker = (variables: readonly string[], d: Pick<CombatDoc, 'teams'>) => {
+  const own = new Set(d.teams.flat().flatMap(fighterVars).filter((v) => v !== 'DEF'))
+  return variables.some((v) => own.has(v) || v.startsWith('A_') || (RAW_DAMAGE as readonly string[]).includes(v))
+}
+
 /** Values for the formula: the attacker's stats by name (and A_ + name), the target's as T_ + name; DEF is the target's DEF as before. */
 export function hitDamage(f: CompiledFormula, base: Record<string, number>, attacker: Fighter, target: Fighter, extra?: { a: Record<string, number>; t: Record<string, number> }): number {
   const vars: Record<string, number> = { ...base }
@@ -157,6 +167,10 @@ export function hitDamage(f: CompiledFormula, base: Record<string, number>, atta
   }
   vars.ATK = attacker.atk
   vars.DEF = target.def
+  // Library formulas start from a "Damage" number with a big default; in a fight that is the attacker's ATK
+  // (unless the fighter has its own Damage stat), so the fighters' stats change the result.
+  if (!f.variables.includes('ATK'))
+    for (const k of RAW_DAMAGE) if (f.variables.includes(k) && !(extra && k in extra.a)) vars[k] = attacker.atk
   try {
     const v = f.evaluate(vars)
     return Number.isFinite(v) ? Math.max(0, v) : 0
@@ -185,6 +199,8 @@ export interface CombatResult {
   unit?: 's' | 'rounds'
   /** 0.35: formula numbers a fighter doesn't have (they count as 0). */
   missing?: string[]
+  /** The basic formula reads no attacker number, so ATK and stats change nothing. */
+  ignoresAttacker?: boolean
 }
 
 /** Numbers every fighter has for formulas, plus its extra stats (spaces become _). */
@@ -296,6 +312,7 @@ export function simulateCombat(d: CombatDoc, seed = 1, abilities: SimAbility[] =
   const anyBuffs = d.teams.some((t) => t.some((f) => f.buffs?.length))
   const missing = missingVars(d, [{ variables: compiled.value.variables, base }, ...[...skills.values()].map((x) => ({ variables: x.f.variables, base: { ...base, ...x.a.values }, users: d.teams.flat().filter((f) => f.abilities?.includes(x.a.id) || f.phases?.some((p) => p.abilities?.includes(x.a.id))).map((f) => f.id) }))])
   if (missing.length) result.missing = missing
+  if (!usesAttacker(compiled.value.variables, d)) result.ignoresAttacker = true
 
   for (let run = 0; run < runs; run++) {
     const units: Unit[] = d.teams.flatMap((team, side) =>
@@ -400,7 +417,7 @@ export function simulateCombat(d: CombatDoc, seed = 1, abilities: SimAbility[] =
       if (!foes.length) return false
       const target = foes.reduce((a, b) => (b.hp < a.hp ? b : a))
       const crit = random() * 100 < stat(actor, 'CRIT', t)
-      const spread = 1 + ((random() * 2 - 1) * d.spread) / 100
+      const spread = 1 + ((random() * 2 - 1) * Math.min(100, Math.max(0, d.spread))) / 100
       // The first ability that is ready replaces the basic attack; its formula gets this attacker's stats and the target's.
       const skill = (actor.phase?.abilities ?? actor.f.abilities ?? []).map((id) => skills.get(id)).find((x) => x && (actor.ready[x.a.id] ?? 0) <= t)
       if (skill) actor.ready[skill.a.id] = t + Math.max(turns ? 1 : 0, skill.a.cooldown)

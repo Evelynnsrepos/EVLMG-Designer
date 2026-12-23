@@ -1999,7 +1999,7 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
                 src.ctx.drawImage(mask, 0, 0)
               }
             }
-            const b = alphaBounds(src.ctx.getImageData(0, 0, engine.width, engine.height), 0, 0)
+            const b = alphaBounds(src.ctx.getImageData(0, 0, engine.width, engine.height), 1, 1)
             if (!b) return void confirmDialog({ title: OUTLINER_UI.nothingTitle, message: OUTLINER_UI.nothing })
             const m = outlineReach(o)
             const ring = engine.canvas()

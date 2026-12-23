@@ -1,7 +1,9 @@
+/* Shared calculator inputs: the number box with one range rule (min/max, red note), and the preset title row. */
 import { Redo2, Undo2 } from 'lucide-react'
 import { useState } from 'react'
 import type { Id } from '@/core/model'
 import { useProjectStore } from '@/core/state'
+import { getLang } from '@/shared/i18n'
 import './calculators.css'
 
 /**
@@ -34,25 +36,52 @@ export function NumberInput({
     setShown(value)
     if (Number(text) !== value || text.trim() === '') setText(String(value))
   }
+  const typed = Number(text)
+  const outside = text.trim() !== '' && Number.isFinite(typed) && ((min !== undefined && typed < min) || (max !== undefined && typed > max))
+  const clamp = (n: number) => Math.min(max ?? Infinity, Math.max(min ?? -Infinity, n))
+  const note = outside ? rangeNote(min, max) : undefined
   return (
-    <input
-      id={id}
-      className={className}
-      type="number"
-      inputMode="decimal"
-      value={text}
-      min={min}
-      max={max}
-      step={step ?? 'any'}
-      aria-label={ariaLabel}
-      onChange={(e) => {
-        setText(e.target.value)
-        const n = e.target.valueAsNumber
-        if (e.target.value.trim() !== '' && Number.isFinite(n)) onChange(n)
-      }}
-      onBlur={() => setText(String(value))}
-    />
+    <>
+      <input
+        id={id}
+        className={outside ? `${className} is-invalid` : className}
+        type="number"
+        inputMode="decimal"
+        value={text}
+        min={min}
+        max={max}
+        step={step ?? 'any'}
+        aria-label={ariaLabel}
+        aria-invalid={outside || undefined}
+        title={note}
+        onChange={(e) => {
+          setText(e.target.value)
+          const n = e.target.valueAsNumber
+          // One rule for every number box: only numbers inside min..max reach the document.
+          if (e.target.value.trim() !== '' && Number.isFinite(n) && clamp(n) === n) onChange(n)
+        }}
+        onBlur={() => {
+          if (outside) {
+            onChange(clamp(typed))
+            setText(String(clamp(typed)))
+          } else setText(String(value))
+        }}
+      />
+      {note && (
+        <span className="calc-number-note" role="alert">
+          {note}
+        </span>
+      )}
+    </>
   )
+}
+
+/** "0 to 100", "At least 1": the short red note under a number box with a number outside its range. */
+export function rangeNote(min?: number, max?: number): string {
+  const de = getLang() === 'de'
+  if (min !== undefined && max !== undefined) return de ? `${min} bis ${max}` : `${min} to ${max}`
+  if (min !== undefined) return de ? `Mindestens ${min}` : `At least ${min}`
+  return de ? `Höchstens ${max}` : `At most ${max}`
 }
 
 const T = {
