@@ -61,10 +61,18 @@ export async function replaceWithComponent(type: ComponentType, documentId: Id |
   useAppStore.getState().setActivePanel(panel.id)
 }
 
+/** "Untitled drawing", then "Untitled drawing 2", 3…, so two new documents never share a name. */
+export function freeTitle(type: ComponentType, base: string): string {
+  const taken = new Set(useProjectStore.getState().meta?.documents.filter((d) => d.type === type).map((d) => d.title))
+  let n = 1
+  while (taken.has(n === 1 ? base : `${base} ${n}`)) n++
+  return n === 1 ? base : `${base} ${n}`
+}
+
 /** Create a new document for a multi-document component and open it (SB-4): alone, or next to the others. */
 export function newDocument(type: ComponentType, replace = false) {
   const manifest = getManifest(type)
-  const doc = useProjectStore.getState().addDocument(type, manifest?.newDocumentTitle ?? 'Untitled')
+  const doc = useProjectStore.getState().addDocument(type, freeTitle(type, manifest?.newDocumentTitle ?? 'Untitled'))
   if (replace) void replaceWithComponent(type, doc.id)
   else openComponent(type, doc.id)
 }

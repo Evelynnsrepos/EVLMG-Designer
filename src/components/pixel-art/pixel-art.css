@@ -90,13 +90,22 @@
   background: var(--bg-hover);
 }
 .px-note {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  max-width: min(640px, 90%);
   padding: 6px 12px;
-  border-bottom: 1px solid var(--border);
+  border: 1px solid var(--border);
+  border-radius: 8px;
   background: var(--bg-hover);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
   font-size: 13px;
   cursor: pointer;
 }
 .px-body {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -564,4 +573,12 @@
 /* Keep the panel's own header buttons clear of the pop-out button. */
 .px-popout > .px-popout-btn + * > :first-child {
   margin-right: 26px;
+}
+
+/* Narrow side panel: layer buttons wrap instead of cutting "Reference" off; checkbox labels stay on one line. */
+.px .sketch-layer-actions {
+  flex-wrap: wrap;
+}
+.px .px-row {
+  white-space: nowrap;
 }

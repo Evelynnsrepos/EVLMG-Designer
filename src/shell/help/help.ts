@@ -2,7 +2,7 @@ import { create } from 'zustand'
 
 /** Help state: the user guide dialog and the step-by-step tours. */
 
-export type TourId = 'launcher' | 'editor' | 'pixel'
+export type TourId = 'launcher' | 'editor' | 'pixel' | 'draw'
 
 export interface TourStep {
   /** `data-tour` value of the element to highlight; no target = centered card.
@@ -39,6 +39,13 @@ export const TOURS: Record<TourId, TourStep[]> = {
     { target: 'px-layers', title: 'Layers', text: 'Put outlines, colours and shading on their own layers. A reference layer is for tracing and never exported.' },
     { target: 'px-timeline', title: 'Animate', text: 'Add or copy frames, give each a duration, and turn on Onion skin to see the frames around. Tags name a run of frames like walk or attack. Enter plays.' },
     { target: 'px-files', title: 'Use it in your game', text: 'Export PNG, GIF, a sprite sheet or Godot SpriteFrames. Tilesets go straight to Level Layout. F1 has the full guide.' },
+  ],
+  draw: [
+    { title: 'Draw in a minute', text: 'Paint with pressure brushes on layers. Here is where everything is.' },
+    { target: 'sk-tools', title: 'Tools', text: 'Brush (B), eraser (E), smudge, selections, move and more on the left; undo, the paint bucket (click it, then click areas to fill), flips, adjustments and the view on the right. Hover any icon to see what it does; Shift+? lists every key.' },
+    { target: 'sk-colour', title: 'Colours and brushes', text: 'Pick a colour on the wheel or a swatch, then a brush from the library under it. Drag the main colour onto the canvas to fill an area.' },
+    { target: 'sk-layers', title: 'Layers', text: 'Put sketch, line art and colour on their own layers. The layers button next to Background jumps here. Everything, also deleting a layer, can be undone with Ctrl+Z.' },
+    { target: 'sk-canvas', title: 'Draw', text: 'Draw with a mouse or a pen. Space+drag moves, Ctrl+wheel zooms, Alt picks a colour, 0 fits the picture. F1 has the full guide.' },
   ],
 }
 

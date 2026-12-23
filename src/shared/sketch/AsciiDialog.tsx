@@ -13,6 +13,9 @@ const UI = localized(
     editTitle: 'ASCII layer',
     intro: 'Everything on this layer is shown as letters, while you paint with any brush. Your paint is kept, so you can change the letters any time.',
     looks: 'Quick looks',
+    looksHint: 'Quick looks: each one sets the letters and settings below, which you can then change',
+    sample: 'Preview of a sample picture (pick "A copy of this layer" or "The whole picture" to see yours)',
+    hidesOthers: 'Your other layers are hidden, so the letters show (show them again in Layers; Ctrl+Z undoes it all).',
     yourLooks: 'Your looks',
     saveLook: 'Save this look',
     saveLookHint: 'Keep these settings as a look of your own, for every drawing',
@@ -35,6 +38,9 @@ const UI = localized(
     editTitle: 'ASCII-Ebene',
     intro: 'Alles auf dieser Ebene wird als Zeichen gezeigt, während du mit jedem Pinsel malst. Deine Farbe bleibt erhalten, du kannst die Zeichen also jederzeit ändern.',
     looks: 'Schnelle Looks',
+    looksHint: 'Schnelle Looks: jeder stellt die Zeichen und Einstellungen unten ein, die du danach ändern kannst',
+    sample: 'Vorschau eines Beispielbilds (wähle „Einer Kopie dieser Ebene“ oder „Dem ganzen Bild“, um deins zu sehen)',
+    hidesOthers: 'Deine anderen Ebenen werden ausgeblendet, damit die Zeichen zu sehen sind (in Ebenen wieder einblenden; Strg+Z macht alles rückgängig).',
     yourLooks: 'Deine Looks',
     saveLook: 'Diesen Look speichern',
     saveLookHint: 'Diese Einstellungen als eigenen Look behalten, für jede Zeichnung',
@@ -243,6 +249,9 @@ export function AsciiDialog({
           </div>
         )}
         <canvas ref={ref} width={320} height={140} className="sketch-outline-preview" />
+        {!src && <p className="sketch-outline-intro">{UI.sample}</p>}
+        {!initial && start === 'picture' && <p className="sketch-outline-intro">{UI.hidesOthers}</p>}
+        <p className="sketch-outline-intro">{UI.looksHint}</p>
         <div className="sketch-ascii-looks" aria-label={UI.looks}>
           {LOOKS.map((l, i) => lookButton(l, i, false))}
         </div>

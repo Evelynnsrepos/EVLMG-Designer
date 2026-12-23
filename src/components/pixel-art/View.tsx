@@ -2216,12 +2216,13 @@ function Editor({ doc, title, active, documentId }: { doc: UseDocumentResult<Pix
         </span>
         {d.libraryId && <span className="muted px-linked">In Level Layout</span>}
       </div>
-      {note && (
-        <div className="px-note" role="status" onClick={() => setNote(null)}>
-          {note}
-        </div>
-      )}
       <div className="px-body">
+        {/* Floats over the canvas, so a note never pushes the canvas down. */}
+        {note && (
+          <div className="px-note" role="status" onClick={() => setNote(null)}>
+            {note}
+          </div>
+        )}
         <aside className="px-side" data-tour="px-palette">
           {historyOpen && doc.history && <HistoryList past={doc.history.past} future={doc.history.future} current={d} undo={doc.undo} redo={doc.redo} />}
           {inMap && d.map ? (

@@ -21,6 +21,11 @@ describe('colour', () => {
   it('names colours', () => {
     expect(colorName('#fe0101')).toBe('Red')
     expect(colorName('#0a0a0a')).toMatch(/Black|Night/)
+    // Colours far from every named one get a plain name from hue and lightness.
+    expect(colorName('#8d6e63')).toMatch(/brown/i)
+    expect(colorName('#9cd36a')).toMatch(/green/i)
+    expect(colorName('#6b5a7a')).toMatch(/purple/i)
+    expect(colorName('#a89fb5')).toMatch(/lavender|purple/i)
   })
 
   it('finds the main colours of an image', () => {

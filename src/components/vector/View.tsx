@@ -147,7 +147,7 @@ const T = {
   artboard: 'Drawing size',
   background: 'Background',
   preview: 'At game size',
-  exportTitle: 'Save as',
+  exportTitle: 'Export',
   png: 'Save PNG',
   svg: 'Save SVG',
   godot: 'Godot: all icons',
@@ -1277,7 +1277,7 @@ export default function View({ documentId, active }: PanelProps) {
       { id: 'vec-rulers', label: 'Show the rulers', icon: RulerIcon, on: rulers, run: () => setRulers(!rulers) },
       { id: 'vec-panel', label: 'Side panel', icon: PanelRightOpen, on: sideOpen, run: () => setSideOpen(!sideOpen) },
       { id: 'vec-fit', label: 'Fit the drawing in the view', icon: Frame, run: fitArt },
-      { id: 'vec-save', label: 'Save as…', icon: Download, run: () => setDialog('export') },
+      { id: 'vec-save', label: 'Export…', icon: Download, run: () => setDialog('export') },
     ],
     size: { label: 'Outline width', smaller: () => stroke(-1), bigger: () => stroke(1) },
     sliders: () => [
@@ -2318,7 +2318,7 @@ export default function View({ documentId, active }: PanelProps) {
         />
         <ToolBtn icon={<Frame size={17} />} label="Drawing: size, background, import SVG, start over" onClick={() => setDialog('drawing')} />
         <button className="btn btn-primary vec-bar-btn" title="PNG sizes, SVG, Godot, send to other tools" onClick={() => setDialog('export')}>
-          <Download size={14} /> Save as…
+          <Download size={14} /> Export…
         </button>
       </div>
 

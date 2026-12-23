@@ -1,4 +1,4 @@
-import { ArchiveRestore, ArrowLeft, ArrowRight, BookOpen, FolderClosed, FolderOpen, Search, Star, Boxes, ChevronDown, ChevronRight, CircleHelp, House, LayoutDashboard, Network, PanelLeftClose, PanelLeftOpen, Palette, Plus, Gem, Settings, Trash2, Users } from 'lucide-react'
+import { ArchiveRestore, ArrowLeft, ArrowRight, BookOpen, FolderClosed, FolderOpen, Search, Star, Boxes, ChevronDown, ChevronRight, CircleHelp, House, LayoutDashboard, Moon, Network, PanelLeftClose, PanelLeftOpen, Palette, Plus, Gem, Settings, Sun, Trash2, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { newId, type ComponentType, type Id, type SidebarFolder } from '@/core/model'
 import { allManifests, getManifest, type ComponentManifest } from '@/core/registry'
@@ -25,6 +25,7 @@ import { BACKGROUND_TOOLS, deleteToolContent, hideTool, toolHasContent } from '.
 import { defaultKeys, formatCombo } from '@/core/shortcuts'
 import { keyHint } from '@/shared/hotkeyHints'
 import { openToolMap } from '../toolMap/open'
+import { toggleTheme, useTheme } from '../theme'
 import { MOVED_TOOLS, TOOL_GROUPS, toolGroup } from './toolGroups'
 import { groupName, toolUseWhen, UI } from './sidebarText'
 import { useLang } from '@/shared/i18n'
@@ -44,6 +45,7 @@ export function Sidebar() {
   const meta = useProjectStore((s) => s.meta)
   const updateMeta = useProjectStore((s) => s.updateMeta)
   const layoutMode = useAppStore((s) => s.layoutMode)
+  const theme = useTheme()
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [addOpen, setAddOpen] = useState<React.CSSProperties | null>(null)
   const [themeOpen, setThemeOpen] = useState(false)
@@ -295,6 +297,10 @@ export function Sidebar() {
           </button>
           <button className="sidebar-row sidebar-arrange" onClick={openToolMap} title={UI.toolMapHint(mapKey ? formatCombo(mapKey) : '')} aria-label={UI.toolMap} {...keyHint(mapKey)}>
             <Network size={16} />
+          </button>
+          {/* Light / dark without going back to the start screen. */}
+          <button className="sidebar-row sidebar-arrange" onClick={toggleTheme} title={UI.theme} aria-label={UI.theme}>
+            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
           </button>
         </div>
         {!collapsed && <div className="sidebar-project" title={meta.name}>{meta.name}</div>}

@@ -20,6 +20,7 @@ import { bakeMap, coreAvailable, drawTriangles, FILL_MODES, fillPart, loadModel,
 import type { Id } from '@/core/model'
 import './texture-paint.css'
 import { SendMenu } from '@/shell/editor/SendMenu'
+import { SAMPLE_NAMES, sampleObj, type SampleModel } from './sampleModels'
 
 const UI = {
   title: 'Paint a 3D model',
@@ -62,6 +63,15 @@ async function importModel(root: string): Promise<{ path: string; name: string }
   await fs.mkdir(await fs.join(root, 'assets', 'models'))
   await fs.writeBinaryAtomic(await fs.join(root, 'assets', 'models', file), await fs.readBinary(picked))
   return { path: `assets/models/${file}`, name }
+}
+
+/** A practice model (cube or ball) written into the project like an imported one. */
+async function importSample(root: string, kind: SampleModel): Promise<{ path: string; name: string }> {
+  const fs = getFs()
+  const file = `${newId()}.obj`
+  await fs.mkdir(await fs.join(root, 'assets', 'models'))
+  await fs.writeBinaryAtomic(await fs.join(root, 'assets', 'models', file), new TextEncoder().encode(sampleObj(kind)))
+  return { path: `assets/models/${file}`, name: SAMPLE_NAMES[kind] }
 }
 
 /** Texture Paint (v0.14): a 3D model and its texture side by side, painted with the Draw engine. */
@@ -299,6 +309,10 @@ export default function View({ documentId, active }: PanelProps) {
     if (!root) return
     const m = await importModel(root)
     if (m) doc.update((x) => ({ ...x, model: m.path, modelName: m.name }))
+  }} onSample={async (kind) => {
+    if (!root) return
+    const m = await importSample(root, kind)
+    doc.update((x) => ({ ...x, model: m.path, modelName: m.name }))
   }} onStart={(size) => doc.update((x) => ({ ...x, ...createSketchDoc(size, size), backgroundColor: '#ffffff', started: true }))} /></>
 
   /** The model's own texture becomes the first layer, once, when the texture is still empty. */
@@ -522,7 +536,7 @@ export default function View({ documentId, active }: PanelProps) {
   )
 }
 
-function Start({ model, onPick, onStart }: { model: string; onPick(): void; onStart(size: number): void }) {
+function Start({ model, onPick, onSample, onStart }: { model: string; onPick(): void; onSample(kind: SampleModel): void; onStart(size: number): void }) {
   const [size, setSize] = useState(2048)
   return (
     <div className="sketch-start">
@@ -531,6 +545,12 @@ function Start({ model, onPick, onStart }: { model: string; onPick(): void; onSt
       <button className="btn" onClick={onPick}>
         <Box size={14} /> {model || UI.pick}
       </button>
+      {/* No model of your own yet: practise on a ready-made one. */}
+      <div className="sketch-start-presets">
+        <span className="muted">No model? Try it on</span>
+        <button className="btn btn-ghost" onClick={() => onSample('cube')}>a cube</button>
+        <button className="btn btn-ghost" onClick={() => onSample('ball')}>a ball</button>
+      </div>
       <div className="sketch-start-presets">
         {TEXTURE_SIZES.map((s) => (
           <button key={s} className={`btn${s === size ? ' btn-primary' : ''}`} onClick={() => setSize(s)}>

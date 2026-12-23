@@ -81,6 +81,7 @@ import { useTransformer } from './transformer'
 import { pngOf } from './encode'
 import type { LayerModel3d } from './model'
 import { ColorDropBar, ColorDropView, ColorPanel } from './ColorPanel'
+import { usePalettes } from './palettes'
 import { useColorDrop } from './colordrop'
 // Sketch Pro: pen input, view turning, guides, QuickMenu.
 import { keyHint } from '@/shared/hotkeyHints'
@@ -203,12 +204,13 @@ const UI = {
   hand: 'Pan (H, or hold Space)',
   undo: 'Undo (Ctrl+Z)',
   redo: 'Redo (Ctrl+Y)',
-  fill: 'Fill the selection or layer with the color',
+  toLayers: 'Scroll down to the layers',
+  fill: 'Paint bucket: click it, then click areas on the canvas to fill them with the main colour. Shift-click (or Shift+F): fill the whole selection or layer',
   clear: 'Clear the selection or layer (Delete)',
   flipX: 'Flip the picture horizontally (Shift: only this layer)',
   flipY: 'Flip the picture vertically (Shift: only this layer)',
   deselect: 'Deselect (Ctrl+D)',
-  moveSelection: 'Move selection',
+  moveSelection: 'Move the selection (V)',
   library: 'Brush library',
   fit: 'Fit to view (0)',
   reference: 'Add a reference image (floats over the canvas, not part of the picture)',
@@ -465,7 +467,8 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
   const sel = useSelector(engine, active, tool)
   const [libraryOpen, setLibraryOpen] = useState<'brush' | 'eraser' | null>(null)
   const [libraryAt, setLibraryAt] = useState({ x: 0, y: 0 })
-  const [color, setColor] = useState('#111111')
+  // The colour last painted with (Recent colours), so leaving Draw and coming back keeps it.
+  const [color, setColor] = useState(() => usePalettes.getState().history[0] ?? '#111111')
   // Start on the top layer you can paint on (not a group or a mask).
   const [activeLayerId, setActiveLayerId] = useState<Id>([...doc.layers].reverse().find((l) => !l.kind)?.id ?? doc.layers[doc.layers.length - 1]?.id ?? '')
   const [, setVersion] = useState(0)
@@ -835,9 +838,14 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
     const box = boxRef.current
     if (!box) return
     const f = doc.frame ?? { x: 0, y: 0, w: doc.width, h: doc.height }
-    const scale = Math.min((box.clientWidth - 40) / f.w, (box.clientHeight - 40) / f.h, 1)
-    setView({ scale, x: (box.clientWidth - f.w * scale) / 2 - f.x * scale, y: (box.clientHeight - f.h * scale) / 2 - f.y * scale })
+    // The Animation / Page Assist bar floats at the bottom: the picture fits above it.
+    const bar = box.querySelector<HTMLElement>('.sketch-assist')?.offsetHeight ?? 0
+    const h = box.clientHeight - (bar && bar + 8)
+    const scale = Math.min((box.clientWidth - 40) / f.w, (h - 40) / f.h, 1)
+    setView({ scale, x: (box.clientWidth - f.w * scale) / 2 - f.x * scale, y: (h - f.h * scale) / 2 - f.y * scale })
   }, [doc.width, doc.height, doc.frame])
+  // Fit again when the bar comes or goes (after it is drawn, so its height is known).
+  useEffect(() => void requestAnimationFrame(() => fit()), [assist.mode]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!view) fit()
@@ -1761,29 +1769,33 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
 
   return (
     <div className="sketch">
-      <div className="sketch-topbar" onPointerDown={(e) => e.stopPropagation()}>
-        {TOOLS.filter((t) => t.id !== 'signs' || activeLayer?.ascii || tool === 'signs').map((t) => (
-          <ToolButton key={t.id} icon={t.icon} label={t.label} active={tool === t.id} onClick={() => setTool(t.id)} hint={`tool.${t.id}`} />
-        ))}
+      <div className="sketch-topbar" data-tour="sk-tools" onPointerDown={(e) => e.stopPropagation()}>
+        {/* Sign brushes only on ASCII layers; the button keeps its place so the icons after it never move. */}
+        {TOOLS.map((t) =>
+          t.id !== 'signs' || activeLayer?.ascii || tool === 'signs' ? (
+            <ToolButton key={t.id} icon={t.icon} label={t.label} active={tool === t.id} onClick={() => setTool(t.id)} hint={`tool.${t.id}`} />
+          ) : (
+            <span key={t.id} className="icon-btn sketch-tool" style={{ visibility: 'hidden' }} aria-hidden />
+          ),
+        )}
         <span className="sketch-sep" />
         <ToolButton icon={Undo2} label={UI.undo} onClick={undo} disabled={!engine.canUndo && !xf.active} hint="undo" />
         <ToolButton icon={Redo2} label={UI.redo} onClick={redo} disabled={!engine.canRedo && !(xf.active && xf.canRedo)} hint="redo" />
         <span className="sketch-sep" />
-        <ToolButton icon={PaintBucket} label={UI.fill} onClick={() => activeLayer && markDirty(engine.fill(activeLayer.id, color, activeLayer.alphaLock))} hint="fill" />
+        <ToolButton icon={PaintBucket} label={UI.fill} active={!!drop.continuing && !drop.recolor} onClick={(e) => (e?.shiftKey ? activeLayer && markDirty(engine.fill(activeLayer.id, color, activeLayer.alphaLock)) : drop.continuing ? drop.stop() : drop.patch({ continuing: color, recolor: false }))} hint="fill" />
         <ToolButton icon={Trash2} label={UI.clear} onClick={() => activeLayer && markDirty(engine.clear(activeLayer.id))} />
         {/* v0.12: these flip the whole picture; Shift only the layer. Lucide's FlipVertical2 is the one with the vertical mirror line. */}
         <ToolButton icon={FlipVertical2} label={UI.flipX} onClick={(e) => runAction(e?.shiftKey ? 'flipLayerX' : 'flipCanvasX')} />
         <ToolButton icon={FlipHorizontal2} label={UI.flipY} onClick={(e) => runAction(e?.shiftKey ? 'flipLayerY' : 'flipCanvasY')} />
         <AdjustMenu open={adjustMenu} onOpen={setAdjustMenu} onPick={setAdjust} />
         <ToolButton icon={CircleDashed} label={OUTLINER_UI.outliner} onClick={() => ((outlinerPlain.current = !activeLayer?.outline), setOutlinerOpen(true))} disabled={!activeLayer || !hasPixels(activeLayer)} />
-        {sel.active && (
-          <>
-            <button className={`btn sketch-move-sel${tool === 'move' ? ' is-active' : ''}`} title={UI.moveSelection} onClick={() => setTool('move')}>
-              <Move size={14} /> {UI.moveSelection}
-            </button>
-            <ToolButton icon={X} label={UI.deselect} onClick={() => sel.clear()} />
-          </>
-        )}
+        {/* Always there (hidden without a selection), so the bar never wraps and the canvas never jumps. */}
+        <span className="sketch-sel-buttons" style={sel.active ? undefined : { visibility: 'hidden' }}>
+          <button className={`icon-btn sketch-tool sketch-move-sel${tool === 'move' ? ' is-active' : ''}`} title={UI.moveSelection} aria-label={UI.moveSelection} onClick={() => setTool('move')} disabled={!sel.active}>
+            <Move size={16} />
+          </button>
+          <ToolButton icon={X} label={UI.deselect} onClick={() => sel.clear()} disabled={!sel.active} />
+        </span>
         <span className="sketch-sep" />
         <ToolButton icon={Scan} label={UI.fit} onClick={fit} />
         <ToolButton icon={RotateCcw} label={UI_PRO.rotateLeft} onClick={() => runAction('rotateLeft')} />
@@ -1809,6 +1821,7 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
         <div
           ref={boxRef}
           className={`sketch-stage${doc.backgroundColor ? '' : ' see-through'}`}
+          data-tour="sk-canvas"
           onWheel={onWheel}
         >
           <canvas
@@ -1944,6 +1957,11 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
               <option value="transparent">{UI.transparent}</option>
               <option value="blurred">{UI.blurred}</option>
             </select>
+            {layersMode === 'docked' && layersShown && (
+              <button className="btn btn-ghost sketch-small" title={UI.toLayers} onClick={(e) => e.currentTarget.closest('.sketch-panel')?.querySelector('.sketch-layers')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+                <Layers2 size={14} />
+              </button>
+            )}
           </div>
           {panel}
           {growable && (
@@ -1965,7 +1983,9 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
               {UI.beyondCanvas}
             </label>
           )}
-          <ColorPanel color={color} setColor={setColor} swatches={swatches === SWATCHES ? [] : swatches} drop={drop} colorSpace={colorSpace} onColorSpace={(cs) => void setColorSpace(cs)} />
+          <div data-tour="sk-colour">
+            <ColorPanel color={color} setColor={setColor} swatches={swatches === SWATCHES ? [] : swatches} drop={drop} colorSpace={colorSpace} onColorSpace={(cs) => void setColorSpace(cs)} />
+          </div>
 
           <section>
             <div className="sketch-current-brush">
@@ -1987,9 +2007,10 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
             ))}
           </section>
 
-          <GuidePanel guide={guide} layerId={activeLayer?.id} editing={editingGuide} onEditing={setEditingGuide} onChange={setGuide} />
-
           {layersMode === 'docked' && layersShown && <LayersPanel host={layerHost} headerExtra={layersButtons} />}
+
+          {/* Below the layers: the guide is used less often than the layers. */}
+          <GuidePanel guide={guide} layerId={activeLayer?.id} editing={editingGuide} onEditing={setEditingGuide} onChange={setGuide} />
         </aside>
       </div>
 
