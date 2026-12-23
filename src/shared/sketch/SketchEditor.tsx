@@ -665,7 +665,8 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
     }
     loadHistory()
     for (const id of [...loaded.current.keys()]) {
-      if (!doc.layers.some((l) => l.id === id)) {
+      // A deleted layer keeps its pixels while undo can still bring it back.
+      if (!doc.layers.some((l) => l.id === id) && !engine.remembers(id)) {
         loaded.current.delete(id)
         engine.dropLayer(id)
       }
@@ -1011,7 +1012,8 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
     e.currentTarget.setPointerCapture(e.pointerId)
     const p = toDoc(e)
     // After a ColorDrop, clicks keep filling (or recolouring).
-    if (drop.continuing && t !== 'hand' && e.button === 0) return drop.fillAt(p, drop.recolor ? color : drop.continuing)
+    // The fill follows the main colour, like the swatch in the bar.
+    if (drop.continuing && t !== 'hand' && e.button === 0) return drop.fillAt(p, color)
     if (t === 'hand') {
       gesture.current = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y }
     } else if (t === 'layerpick') {
@@ -1285,17 +1287,25 @@ export function SketchEditor({ doc, update: save, active, title, actions, swatch
     const saved = new Map(doc.layers.map((l) => [l.id, l.image]))
     const layers = (m.which === 'before' ? before : after).map((l) => (saved.has(l.id) ? { ...l, image: saved.get(l.id)! } : l))
     save((d) => ({ ...d, ...fields?.[m.which], layers }))
-    if (activeLayer && !layers.some((l) => l.id === activeLayer.id)) setActiveLayerId(layers.filter((l) => l.kind !== 'group').at(-1)?.id ?? layers[0].id)
+    // A layer that comes back (undo of a delete, redo of an add) is the active one again, and its pixels are saved again.
+    const back = layers.filter((l) => !isGroup(l) && !doc.layers.some((x) => x.id === l.id))
+    for (const l of back) if (hasPixels(l)) markDirty(l.id)
+    const top = back.find((l) => l.kind !== 'mask')
+    if (top) setActiveLayerId(top.id)
+    else if (activeLayer && !layers.some((l) => l.id === activeLayer.id)) setActiveLayerId(layers.filter((l) => l.kind !== 'group').at(-1)?.id ?? layers[0].id)
   }
   const undo = () => {
     // While transforming, Ctrl+Z steps back through the transform first.
     if (xf.active && xf.undo()) return
+    // Undo ends "keep filling", so the next stroke is a stroke again.
+    drop.stop()
     markDirty(engine.undo())
     applyMeta()
     sel.sync()
   }
   const redo = () => {
     if (xf.active && xf.redo()) return
+    drop.stop()
     markDirty(engine.redo())
     applyMeta()
     sel.sync()

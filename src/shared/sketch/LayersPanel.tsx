@@ -3,7 +3,7 @@ import { dragFromRowOnly } from '@/shared/dragGuard'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Id } from '@/core/model'
 import { saveBinaryFile, safeFileName } from '@/core/export'
-import { confirmDialog, promptDialog } from '../dialogs'
+import { promptDialog } from '../dialogs'
 import { copiedPixels, copyPixels } from './clipboard'
 import { toPng, type SketchEngine } from './engine'
 import {
@@ -82,9 +82,6 @@ const UI = {
   isPrivate: 'Hidden from export',
   dragHint: 'Drag to reorder. Drop outside the list to export as PNG.',
   groupName: 'Group',
-  deleteTitle: (n: string) => `Delete ${n}?`,
-  deleteMsg: 'The layer and its drawing are removed.',
-  deleteMany: (n: number) => `Delete ${n} layers?`,
   newOutline: 'New outline layer: everything you draw on it gets an outline',
   outlineName: 'Outline layer',
   makeOutline: 'Make outline layer',
@@ -247,11 +244,9 @@ export function LayersPanel({ host, headerExtra }: { host: LayerHost; headerExtr
     setPicked(new Set())
   }
 
-  const remove = async (ids: Id[]) => {
+  const remove = (ids: Id[]) => {
     if (doc.layers.filter((l) => !isGroup(l)).length <= 1) return
-    const one = ids.length === 1 ? doc.layers.find((l) => l.id === ids[0]) : null
-    const ok = await confirmDialog({ title: one ? UI.deleteTitle(one.name) : UI.deleteMany(ids.length), message: UI.deleteMsg, confirmLabel: 'Delete', danger: true })
-    if (!ok) return
+    // No "Are you sure?": Ctrl+Z brings the layers back with their drawing.
     let layers = doc.layers
     for (const id of ids) layers = removeTree(layers, id)
     // Always keep one layer to paint on.
