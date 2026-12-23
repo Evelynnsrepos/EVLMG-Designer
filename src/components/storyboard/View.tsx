@@ -82,7 +82,7 @@ const UI = {
   shot: 'Shot',
   camera: 'Camera',
   transition: 'Into the next cut',
-  time: 'Time',
+  time: 'Time (seconds+frames)',
   timeHint: (fps: number) => `Seconds + frames at ${fps} fps, e.g. 3+12. You can also type 36k (frames) or 2.5 (seconds).`,
   action: 'What happens',
   dialogue: 'Dialogue',
