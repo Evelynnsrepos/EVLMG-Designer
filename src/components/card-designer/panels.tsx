@@ -88,7 +88,7 @@ export function StylePanel({ d, selected, onScene }: { d: CardDoc; selected: Car
             </select>
           </div>
           {colorRow('Text', 'textColor', texts)}
-          <p className="cd-muted">Long text shrinks to fit its box. Drag the box handles to change its size. Type :sword:, :heart:, :mana: and other icon names (listed in the Deck tab) to put icons in the text.</p>
+          <p className="cd-muted">Long text shrinks to fit its box. Drag the box handles to change its size. Type :sword:, :heart:, :mana: and other icon names (listed under Icons in text) to put icons in the text.</p>
         </>
       ) : null}
       {shapes.length ? (

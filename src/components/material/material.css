@@ -371,3 +371,10 @@
   height: 128px;
   image-rendering: pixelated;
 }
+
+.mat-back {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

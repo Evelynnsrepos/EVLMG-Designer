@@ -82,10 +82,10 @@ const removedText = (r: RemovedPart, schema: Schema) => {
 const textOf = (para: PMNode, to = para.content.size) => para.textBetween(0, to, undefined, '￼')
 
 /** Where a removed part sits in its paragraph now: after the words it followed, nearest its last known offset. */
-export function anchorOf(para: PMNode, r: RemovedPart) {
-  const size = para.content.size
+export const anchorOf = (para: PMNode, r: RemovedPart) => anchorInText(textOf(para), para.content.size, r)
+/** The same for a paragraph as plain text (each picture or link one character), e.g. a saved document. */
+export function anchorInText(text: string, size: number, r: Pick<RemovedPart, 'offset' | 'before'>) {
   if (!r.before) return 0
-  const text = textOf(para)
   let best = -1
   for (let i = text.indexOf(r.before); i >= 0; i = text.indexOf(r.before, i + 1)) {
     const end = i + r.before.length

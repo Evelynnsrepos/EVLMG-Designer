@@ -57,6 +57,14 @@ export interface InsertItem {
 
 const GROUP = { blocks: 'Blocks', text: 'Text', notes: 'Links and notes', table: 'This table' }
 const c = (e: Editor) => e.chain().focus()
+/**
+ * Chain for inserting a whole block (table, picture, divider, page break, contents).
+ * With text selected, the block goes after that paragraph instead of replacing the words.
+ */
+export const blockChain = (e: Editor) => {
+  const { empty, $to } = e.state.selection
+  return empty ? c(e) : c(e).setTextSelection($to.parent.isTextblock ? $to.end() : $to.pos)
+}
 const inTable = (e: Editor) => e.isActive('table')
 const callout = (kind: string, label: string, icon: LucideIcon): InsertItem => ({
   id: `callout-${kind}`,
@@ -85,9 +93,9 @@ export const INSERTS: InsertItem[] = [
   callout('note', 'Note box', Info),
   callout('tip', 'Tip box', Lightbulb),
   callout('warning', 'Warning box', TriangleAlert),
-  { id: 'divider', label: 'Divider line', type: '---', icon: Minus, group: GROUP.blocks, run: (e) => c(e).setHorizontalRule().run() },
+  { id: 'divider', label: 'Divider line', type: '---', icon: Minus, group: GROUP.blocks, run: (e) => blockChain(e).setHorizontalRule().run() },
   { id: 'codeblock', label: 'Code block', type: '``` ', icon: SquareCode, group: GROUP.blocks, run: (e) => c(e).toggleCodeBlock().run() },
-  { id: 'table', label: 'Table', type: '', icon: Table, group: GROUP.blocks, when: (e) => !inTable(e), run: (e) => c(e).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
+  { id: 'table', label: 'Table', type: '', icon: Table, group: GROUP.blocks, when: (e) => !inTable(e), run: (e) => blockChain(e).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
 
   { id: 'bold', label: 'Bold', type: '**text**', icon: Bold, group: GROUP.text, inline: true, run: (e) => c(e).toggleBold().run() },
   { id: 'italic', label: 'Italic', type: '*text*', icon: Italic, group: GROUP.text, inline: true, run: (e) => c(e).toggleItalic().run() },

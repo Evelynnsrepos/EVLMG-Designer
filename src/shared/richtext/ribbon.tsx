@@ -57,7 +57,7 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { allLocalFonts, GENERIC_FONTS, systemFonts } from '../fontList'
 import { guessLang } from '../spell/proof'
-import { INSERTS, InsertList } from './inserts'
+import { blockChain, INSERTS, InsertList } from './inserts'
 import { FONT_SIZES } from './styles'
 import { addRemark, listChanges, resolveChanges } from './review'
 import { changeSelectionCase, type CaseMode } from './wordExtensions'
@@ -473,11 +473,11 @@ function InsertTab({ editor, onImage, syntax }: { editor: Editor; onImage: () =>
   return (
     <>
       <ToolButton icon={ImagePlus} label={UI.image} run={onImage} text={UI.image} />
-      <ToolButton icon={Table} label={UI.table} run={() => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} text={UI.table} />
-      <ToolButton icon={TableOfContents} label={UI.toc} run={() => chain().setTableOfContents().run()} text="Contents" />
-      <ToolButton icon={SeparatorHorizontal} label={UI.pageBreak} run={() => chain().setPageBreak().run()} text="Page break" />
+      <ToolButton icon={Table} label={UI.table} run={() => blockChain(editor).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} text={UI.table} />
+      <ToolButton icon={TableOfContents} label={UI.toc} run={() => blockChain(editor).setTableOfContents().run()} text="Contents" />
+      <ToolButton icon={SeparatorHorizontal} label={UI.pageBreak} run={() => blockChain(editor).setPageBreak().run()} text="Page break" />
       <Sep />
-      <ToolButton icon={Minus} label={UI.divider} run={() => chain().setHorizontalRule().run()} />
+      <ToolButton icon={Minus} label={UI.divider} run={() => blockChain(editor).setHorizontalRule().run()} />
       <ToolButton icon={Info} label={UI.callout} run={run('callout-note')} />
       <ToolButton icon={SquareCode} label={UI.codeBlock} run={() => chain().toggleCodeBlock().run()} />
       <ToolButton icon={Superscript} label={UI.footnote} run={run('footnote')} />

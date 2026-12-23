@@ -1,4 +1,5 @@
 import { ArrowLeft, ArrowRight, BookOpen, Brush, Clapperboard, Copy, Download, ImagePlus, LayoutGrid, Music, Pause, Play, Plus, Rows3, Settings2, Trash2, X } from 'lucide-react'
+import { useWatchSticker } from '@/shared/sketch/stickerWatch'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { importAssetFromBlob, pickAndImportAssets, resolveAssetPath, useAssetUrl } from '@/core/assets'
 import { getFs } from '@/core/fs'
@@ -120,6 +121,7 @@ const ratio = (aspect: string) => aspect.replace(':', ' / ')
 /** The picture a panel shows: its linked drawing (live), else its own picture. */
 function PanelPicture({ frame, className, aspect }: { frame: Frame; className: string; aspect: string }) {
   const sketch = useDocument<{ sticker?: string | null; backgroundColor?: string | null } | null>('sketch', frame.sketchId ?? 'none', () => null)
+  useWatchSticker(frame.sketchId)
   const fromSketch = frame.sketchId ? (sketch.data?.sticker ?? null) : null
   const url = useAssetUrl(fromSketch ?? frame.image)
   const style = { aspectRatio: ratio(aspect), background: fromSketch ? (sketch.data?.backgroundColor ?? '#ffffff') : undefined }

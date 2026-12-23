@@ -35,6 +35,33 @@ describe('docx export', () => {
     expect(doc).not.toContain('"> note<')
     expect(strFromU8(files['word/footer1.xml'])).toContain(' PAGE ')
   })
+  it('keeps comments and tracked changes', () => {
+    const remark = { type: 'remark', attrs: { id: 'c1', author: 'Ana', text: 'Too strong?', at: 1_700_000_000_000, replies: [{ author: 'Bo', text: 'Fine', at: 0 }] } }
+    const body = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          attrs: { trackRemoved: [{ offset: 9, before: 'Sell for ', content: [t('5')], author: 'Ana', at: 1_700_000_000_000 }] },
+          content: [t('Sell for '), t('3', { type: 'insertion', attrs: { author: 'Ana', at: 1_700_000_000_000 } }), t(' gold', remark)],
+        },
+        { type: 'paragraph', content: [t('Glows', remark)] },
+      ],
+    }
+    const files = unzipSync(richTextToDocx('Rules', body, {}, () => undefined))
+    const doc = strFromU8(files['word/document.xml'])
+    expect(doc).toMatch(/Sell for <\/w:t><\/w:r><w:del [^>]*w:author="Ana"[^>]*><w:r><w:delText xml:space="preserve">5<\/w:delText><\/w:r><\/w:del><w:ins /)
+    expect(doc).toContain('>3</w:t></w:r></w:ins>')
+    // One comment over both paragraphs, opened once and closed once.
+    expect(doc.match(/commentRangeStart/g)).toHaveLength(1)
+    expect(doc.match(/commentReference/g)).toHaveLength(1)
+    const comments = strFromU8(files['word/comments.xml'])
+    expect(comments).toContain('w:author="Ana"')
+    expect(comments).toContain('Too strong?')
+    expect(comments).toContain('Bo: Fine')
+    expect(strFromU8(files['[Content_Types].xml'])).toContain('/word/comments.xml')
+    expect(strFromU8(files['word/_rels/document.xml.rels'])).toContain('comments.xml')
+  })
   it('reads colours', () => {
     expect(hexColor('#abc')).toBe('AABBCC')
     expect(hexColor('rgb(0, 255, 16)')).toBe('00FF10')

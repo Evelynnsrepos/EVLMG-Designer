@@ -251,6 +251,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.cd-row > .cd-field-text {
+  white-space: pre-wrap;
+  resize: vertical;
+  font: inherit;
+  field-sizing: content;
+  max-height: 9em;
+}
 .cd-expand {
   padding: 2px;
 }

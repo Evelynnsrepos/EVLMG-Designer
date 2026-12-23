@@ -91,6 +91,8 @@ export default function View({ documentId, active }: PanelProps) {
   const doc = useDocument<PixelDoc>('pixel-art', documentId!, createPixelDoc)
   const title = useProjectStore((s) => s.meta?.documents.find((x) => x.id === documentId)?.title ?? 'Pixel art')
   const root = useProjectStore((s) => s.root)
+  // Older files may still hold an undo step back to the size screen: Ctrl+Y (or the button) brings the sprite back.
+  useUndoRedoKeys(doc, !!active && !!doc.data && !doc.data.started)
 
   // From Level Layout: "Edit in Pixel Art" opens a library tileset as a new tileset file.
   useIntentHandler('pixel-art', (intent) => {
@@ -113,11 +115,13 @@ export default function View({ documentId, active }: PanelProps) {
     const data = g.getImageData(0, 0, c.width, c.height)
     const layer = { ...newPixelLayer(name), reference: true, opacity: 0.6 }
     const url = encode({ width: data.width, height: data.height, data: data.data })
+    if (!doc.data?.started) doc.update(() => base, { undoable: false })
     doc.update(() => ({ ...base, layers: [layer, ...base.layers], cels: url ? { ...base.cels, [celKey(layer.id, base.frames[0].id)]: url } : base.cels }))
   }
 
   if (!doc.data) return null
-  if (!doc.data.started) return <Start onStart={(patch) => doc.update((x) => ({ ...x, ...patch }))} />
+  // Starting is not an undo step: undo must never go back to the size screen and lose the sprite.
+  if (!doc.data.started) return <Start onStart={(patch) => doc.update((x) => ({ ...x, ...patch }), { undoable: false })} onBack={doc.canRedo ? doc.redo : undefined} />
   return <Editor doc={doc as UseDocumentResult<PixelDoc> & { data: PixelDoc }} documentId={documentId!} title={title} active={active} />
 }
 
@@ -147,7 +151,7 @@ async function editTileset(root: string, id: string) {
 
 const SPRITE_SIZES = [16, 24, 32, 48, 64, 128]
 
-function Start({ onStart }: { onStart(patch: Partial<PixelDoc>): void }) {
+function Start({ onStart, onBack }: { onStart(patch: Partial<PixelDoc>): void; onBack?: () => void }) {
   const [kind, setKind] = useState<PixelDoc['kind']>('sprite')
   const [w, setW] = useState(32)
   const [h, setH] = useState(32)
@@ -225,6 +229,7 @@ function Start({ onStart }: { onStart(patch: Partial<PixelDoc>): void }) {
 
   return (
     <div className="px-start">
+      {onBack && <button className="btn" onClick={onBack} title="Redo (Ctrl+Y)"><Redo2 size={16} /> Back to my pixel art</button>}
       <h2>New pixel art</h2>
       <p className="muted">Sprites and animations, or a tileset to paint maps with. Every pixel lands exactly where you put it.</p>
       <div className="px-start-presets">
@@ -431,7 +436,8 @@ function Editor({ doc, title, active, documentId }: { doc: UseDocumentResult<Pix
   const layerOrder = d.layers.map((l) => l.id).join('|')
   useEffect(() => void flushDocument('pixel-art', documentId), [layerOrder, tool, documentId])
   // The main colour is this file's; the second colour is shared with Draw's colour panel, so both tools agree.
-  const [main, setMain] = useState(d.palette[1] ?? '#ffffff')
+  // The first palette colour (usually black), so the first line shows on the light checkerboard too.
+  const [main, setMain] = useState(d.palette[0] ?? '#000000')
   const second = usePalettes((p) => p.secondary)
   const colors: [string, string] = [main, second]
   const setColors = ([a, b]: [string, string]) => {
@@ -1628,13 +1634,21 @@ function Editor({ doc, title, active, documentId }: { doc: UseDocumentResult<Pix
     // A curve keeps three points: both ends and the middle of the bend, so dragging the middle bends it again.
     const curved = tool === 'curve' && l.ctrl ? liveCurve(l.start, l.ctrl, l.path[0], paintHex(l.button === 2 ? colors[1] : colors[0]), size) : null
     const boxTool = tool === 'line' || tool === 'rect' || tool === 'ellipse' ? tool : null
-    if ((boxTool || curved) && !inMap && (!layer.vector || layer.sub)) {
-      // Lines, curves, rectangles and ellipses become their own small layer above the layer they were drawn on: click it later to drag their points.
+    if ((boxTool || curved) && !inMap && !layer.vector) {
+      // Lines, curves, rectangles and ellipses go onto one shapes layer just above the layer they were drawn on
+      // (made by the first one): click them later to drag their points, and the bucket fills them all there.
       const made = curved ?? liveBox(boxTool!, l.start, l.end ?? l.start, paintHex(l.button === 2 ? colors[1] : colors[0]), size, boxTool !== 'line' && filled ? paintHex(l.button === 2 ? colors[0] : colors[1]) : undefined)
       if (!made) return draw()
-      const parent = layer.sub ?? layer.id
-      const name = curved ? 'Curve' : boxTool === 'rect' ? 'Rectangle' : boxTool === 'ellipse' ? 'Ellipse' : 'Line'
-      const sub = { ...newPixelLayer(`${name} ${d.layers.filter((x) => x.sub).length + 1}`), vector: true, sub: parent }
+      const above = d.layers[d.layers.findIndex((y) => y.id === layer.id) + 1]
+      if (above?.sub === layer.id) {
+        update((x) => {
+          const k = resolveKey(x.cels, celKey(above.id, x.frames[fi].id))
+          return withShapes(x, k, [...(x.shapes?.[k]?.list ?? []), made])
+        })
+        setLayerId(above.id)
+        return
+      }
+      const sub = { ...newPixelLayer(`${layer.name} shapes`), vector: true, sub: layer.id }
       update((x) => {
         const i = x.layers.findIndex((y) => y.id === layer.id)
         const withLayer = { ...x, layers: [...x.layers.slice(0, i + 1), sub, ...x.layers.slice(i + 1)] }

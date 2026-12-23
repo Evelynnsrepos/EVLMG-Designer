@@ -61,7 +61,7 @@ const UI = {
   export: 'Export',
   pdf: 'PDF (print dialog)…',
   htmlLabel: 'Web page (.html)',
-  docx: 'Document (.docx): opens in other word processors, with headers, page numbers and tables',
+  docx: 'Document (.docx): opens in other word processors, with headers, page numbers, tables, comments and tracked changes',
   docxLabel: 'Document (.docx)',
   exportTitle: (f: string) => `Export as ${f}`,
   syntax: 'Markdown Syntax',

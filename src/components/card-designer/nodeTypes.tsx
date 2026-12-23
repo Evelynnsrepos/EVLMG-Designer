@@ -2,7 +2,7 @@ import { cloneElement, isValidElement, type ReactElement } from 'react'
 import { Group, Image as KonvaImage, Path, Rect, Text } from 'react-konva'
 import type { Id } from '@/core/model'
 import { cssFamily } from '@/shared/fontList'
-import { BUILTIN_NODE_TYPES, measureTextHeight, placeholderPattern, useLoadedImage, type NodeType, type NodeTypes, type RenderContext } from '@/shared/canvas'
+import { BUILTIN_NODE_TYPES, measureTextHeight, useLoadedImage, type NodeType, type NodeTypes, type RenderContext } from '@/shared/canvas'
 import { BUILTIN_ICONS, iconPaths } from './icons'
 import { applySlots, fillText, ICON_TOKEN, layoutRichText, type CardImageNode, type CardNode, type CardTextNode, type Field } from './model'
 
@@ -89,7 +89,14 @@ function CoverImage({ src, width, height, ctx, print }: { src: string | undefine
   const loaded = useLoadedImage(url || null)
   const img = loaded.status === 'ok' ? loaded.img : undefined
   if (!img && print) return null
-  if (!img) return <Rect width={width} height={height} fillPatternImage={placeholderPattern() as unknown as HTMLImageElement} opacity={loaded.status === 'loading' ? 0.4 : 1} />
+  // A calm empty frame, not a loud "missing texture" pattern; never printed (see above).
+  if (!img)
+    return (
+      <Group opacity={loaded.status === 'loading' ? 0.4 : 1}>
+        <Rect width={width} height={height} fill="rgba(120, 120, 130, 0.12)" stroke="rgba(120, 120, 130, 0.6)" strokeWidth={2} dash={[10, 8]} />
+        {width > 80 && height > 40 ? <Text width={width} height={height} align="center" verticalAlign="middle" text={src ? 'Picture not found' : 'Right-click to choose a picture'} fontSize={Math.min(28, width / 8)} fontFamily={ctx.theme.font} fill="rgba(90, 90, 100, 0.8)" /> : null}
+      </Group>
+    )
   const scale = Math.max(width / img.naturalWidth, height / img.naturalHeight)
   const cw = width / scale
   const ch = height / scale

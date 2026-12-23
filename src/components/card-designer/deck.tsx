@@ -60,7 +60,7 @@ export function FieldsSection({ d, card, update, onAdd }: { d: CardDoc; card: Ca
               </span>
               {f.kind === 'image' ? (
                 <button className="btn cd-field-value" disabled={linked || !card} title={v || 'Pick a picture'} onClick={() => void pickImage(f)}>
-                  {v ? '🖼 ' + v.split('/').pop() : '+ Picture'}
+                  {v ? '🖼 ' + v.split('/').pop() : 'Choose…'}
                 </button>
               ) : f.kind === 'choice' && !linked ? (
                 <select className="input cd-field-value" disabled={!card} value={v} aria-label={f.name} onChange={(e) => setValue(f.id, e.target.value)}>
@@ -72,6 +72,17 @@ export function FieldsSection({ d, card, update, onAdd }: { d: CardDoc; card: Ca
                     </option>
                   ))}
                 </select>
+              ) : f.kind === 'text' ? (
+                // Enter starts a new line on the card (rules text often has 2-3 lines).
+                <textarea
+                  className="input cd-field-value cd-field-text"
+                  rows={Math.min(6, v.split('\n').length)}
+                  readOnly={linked}
+                  disabled={!card}
+                  value={v}
+                  aria-label={f.name}
+                  onChange={(e) => setValue(f.id, e.target.value)}
+                />
               ) : (
                 <input
                   className={'input cd-field-value' + (f.kind === 'number' ? ' cd-num' : '')}
@@ -128,13 +139,13 @@ export function FieldsSection({ d, card, update, onAdd }: { d: CardDoc; card: Ca
       })}
       <div className="cd-row cd-wrap">
         <button className="btn" onClick={() => onAdd('text')}>
-          + Text
+          + Text field
         </button>
         <button className="btn" onClick={() => onAdd('number')}>
-          + Number
+          + Number field
         </button>
         <button className="btn" onClick={() => onAdd('image')}>
-          + Picture
+          + Picture field
         </button>
       </div>
       <details className="cd-details">

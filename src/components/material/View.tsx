@@ -4,7 +4,7 @@ import { Box, Dices, Grid3x3, Image as ImageIcon, LayoutGrid, Loader2, RotateCcw
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { safeFileName, saveBinaryFile } from '@/core/export'
 import type { PanelProps } from '@/core/registry'
-import { postIntent, useDocument, useProjectStore } from '@/core/state'
+import { postIntent, useDocument, useProjectStore, useUndoRedoKeys } from '@/core/state'
 import { importAssetFromBlob } from '@/core/assets'
 import { openComponent } from '@/shell/editor/actions'
 import type { Json } from '@/shared/material/gen'
@@ -84,7 +84,7 @@ const looks = (graph: Json) => ({
   normal: materialParam(graph, 'normal'), ao: materialParam(graph, 'ao'), emission: materialParam(graph, 'emission_energy'),
 })
 
-function Gallery({ onPick }: { onPick(id: string | null): void }) {
+function Gallery({ onPick, onBack }: { onPick(id: string | null): void; onBack?: () => void }) {
   const [q, setQ] = useState('')
   const [, setDrawn] = useState(0)
   const list = useMemo(() => searchGallery(q), [q])
@@ -110,6 +110,7 @@ function Gallery({ onPick }: { onPick(id: string | null): void }) {
   }, [])
   return (
     <div className="mat-start">
+      {onBack && <button className="mat-back" onClick={onBack} title="Back to the material you had (Ctrl+Z or Ctrl+Y)"><Undo2 size={16} /> Back to my material</button>}
       <h2>{T.start}</h2>
       <p className="mat-muted">{T.startHint}</p>
       <p className="mat-muted mat-small">{T.experimental}</p>
@@ -251,10 +252,30 @@ export default function View({ documentId, active }: PanelProps) {
     if (graph) preview.current?.draw({ ...looks(graph), shape, light: LIGHTS[light], ...turn, only })
   }, [graph, shape, light, turn, only, maps])
 
-  const set = useCallback((param: string, value: Json, undoable: boolean) => doc.update(x => ({ ...x, graph: withParam(x.graph, param, value) }), { undoable }), [doc])
+  // A drag sends live changes (not undoable) and one undoable change at the end; that step must go back to before the drag.
+  const dragBase = useRef<MaterialDoc | null>(null)
+  const change = useCallback((recipe: (x: MaterialDoc) => MaterialDoc, undoable: boolean) => {
+    if (!undoable) {
+      dragBase.current ??= d ?? null
+      return doc.update(recipe, { undoable: false })
+    }
+    const base = dragBase.current
+    dragBase.current = null
+    if (!base || !d) return doc.update(recipe)
+    const final = recipe(d)
+    doc.update(() => base, { undoable: false })
+    doc.update(() => final)
+  }, [doc, d])
+  const set = useCallback((param: string, value: Json, undoable: boolean) => change(x => ({ ...x, graph: withParam(x.graph, param, value) }), undoable), [change])
+  // End of a slider drag or colour pick: only when something moved (Ctrl+Z on a focused slider must not make a step).
+  const settle = (param: string, value: Json) => dragBase.current && set(param, value, true)
 
-  const pick = (id: string | null) =>
-    doc.update(x => ({ ...x, graph: id ? galleryGraph(id) : emptyGraph(), from: id ?? undefined, variation: 0 }))
+  // The first pick only starts the material (undo must never leave it); later picks are undo steps.
+  const pick = (id: string | null) => {
+    doc.update(x => ({ ...x, graph: id ? galleryGraph(id) : emptyGraph(), from: id ?? undefined, variation: 0 }), { undoable: doc.canUndo })
+    const name = id && GALLERY.find(e => e.id === id)?.name
+    if (name && /^untitled/i.test(title)) useProjectStore.getState().renameDocument(documentId!, name)
+  }
 
   const save = async () => {
     if (!graph) return
@@ -308,22 +329,15 @@ export default function View({ documentId, active }: PanelProps) {
     return new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' })
   }
 
-  const onKey = (e: React.KeyboardEvent) => {
-    if (!active || !(e.ctrlKey || e.metaKey)) return
-    const k = e.key.toLowerCase()
-    if (k === 'z' && !e.shiftKey) doc.undo()
-    else if (k === 'y' || (k === 'z' && e.shiftKey)) doc.redo()
-    else return
-    e.preventDefault()
-  }
+  useUndoRedoKeys(doc, !!active)
 
   const drag = useRef<{ x: number; y: number } | null>(null)
 
   if (!d) return null
-  if (!graph) return <Gallery onPick={pick} />
+  if (!graph) return <Gallery onPick={pick} onBack={doc.canRedo ? doc.redo : doc.canUndo ? doc.undo : undefined} />
 
   return (
-    <div className="mat" onKeyDown={onKey} tabIndex={-1}>
+    <div className="mat" tabIndex={-1}>
       <div className="mat-main">
         <div className="mat-bar" role="toolbar">
           {(['simple', 'graph'] as const).map(m => (
@@ -349,7 +363,7 @@ export default function View({ documentId, active }: PanelProps) {
           <button onClick={doc.undo} disabled={!doc.canUndo} title="Undo (Ctrl+Z)" aria-label="Undo"><Undo2 size={16} /></button>
           <button onClick={doc.redo} disabled={!doc.canRedo} title="Redo (Ctrl+Y)" aria-label="Redo"><Redo2 size={16} /></button>
         </div>
-        {mode === 'graph' && <GraphView graph={graph} renderer={renderer} variation={variation} change={(fn, undoable) => doc.update(x => ({ ...x, graph: fn(x.graph) }), { undoable })} />}
+        {mode === 'graph' && <GraphView graph={graph} renderer={renderer} variation={variation} change={(fn, undoable) => change(x => ({ ...x, graph: fn(x.graph) }), undoable)} />}
         <div className={`mat-view${mode === 'graph' ? ' mat-view-small' : ''}`}>
           <canvas
             ref={canvas}
@@ -386,16 +400,16 @@ export default function View({ documentId, active }: PanelProps) {
         <h3>{title}</h3>
         <label className="mat-row" title={T.tintHint}>
           <span>{T.tint}</span>
-          <input type="color" value={toHex(materialTint(graph))} onChange={e => set('albedo_color', fromHex(e.target.value), false)} onBlur={e => set('albedo_color', fromHex(e.target.value), true)} />
+          <input type="color" value={toHex(materialTint(graph))} onChange={e => set('albedo_color', fromHex(e.target.value), false)} onBlur={e => settle('albedo_color', fromHex(e.target.value))} />
         </label>
         {MATERIAL_SLIDERS.map(s => (
           <label key={s.param} className="mat-slider" title={s.help}>
-            <span>{s.name} <span className="mat-muted mat-small">{materialParam(graph, s.param).toFixed(2)}</span></span>
+            <span>{s.name} <span className="mat-muted mat-small">{materialParam(graph, s.param).toFixed(2)} of {s.max}</span></span>
             <input
               type="range" min={s.min} max={s.max} step={0.01} value={materialParam(graph, s.param)}
               onChange={e => set(s.param, +e.target.value, false)}
-              onPointerUp={e => set(s.param, +e.currentTarget.value, true)}
-              onKeyUp={e => set(s.param, +e.currentTarget.value, true)}
+              onPointerUp={e => settle(s.param, +e.currentTarget.value)}
+              onKeyUp={e => settle(s.param, +e.currentTarget.value)}
             />
             <span className="mat-muted mat-small">{s.help}</span>
           </label>
