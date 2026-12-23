@@ -7,7 +7,7 @@ import { newId, type Id } from '@/core/model'
 import { rectFromPoints, rectsIntersect, simplifyPoints, snapAngle } from './geometry'
 import { addNodes, deleteNodes, selectableNodes, translateNodes } from './scene'
 import { NOTE_COLORS } from './nodeTypes'
-import type { CanvasApi, CanvasTool, EllipseNode, LineNode, NodeBase, NoteNode, Point, RectNode, TextNode, ToolPointerEvent } from './types'
+import type { CanvasApi, CanvasTool, ConnectorNode, EllipseNode, LineNode, NodeBase, NoteNode, Point, RectNode, TextNode, ToolPointerEvent } from './types'
 import { useSettings } from '@/core/state'
 import { worldToLocal } from './transform'
 import { holdTolerance } from '../sketch/inputSettings'
@@ -206,6 +206,13 @@ export const ellipseTool = (options?: ToolOptions<EllipseNode>) =>
 export const noteTool = (options?: ToolOptions<NoteNode>) =>
   boxTool<NoteNode>('note', { id: 'note', label: TOOL_LABELS.note, icon: StickyNote, shortcut: 'N' }, { width: 180, height: 180 }, () => ({ text: '', fillColor: NOTE_COLORS[0] }), options)
 
+/** A node a line can stay attached to: anything with a box, not other lines or connections. */
+function attachable(api: CanvasApi<any>, id: Id | null): Id | null {
+  if (!id) return null
+  const n = api.scene.nodes.find((x: NodeBase) => x.id === id)
+  return n && !api.nodeTypes[n.kind]?.absolute && n.kind !== 'line' && n.kind !== 'pin' && n.kind !== 'string' ? id : null
+}
+
 function lineLikeTool(arrow: boolean, options: ToolOptions<LineNode> = {}): CanvasTool<any> {
   return {
     id: arrow ? 'arrow' : 'line',
@@ -233,10 +240,17 @@ function lineLikeTool(arrow: boolean, options: ToolOptions<LineNode> = {}): Canv
           last = m.shift ? snapAngle(start, m.world) : m.world
           api.setDraft([make(last)])
         },
-        up() {
+        up(m) {
           api.setDraft(null)
           if (!last) return
-          const node = make(last)
+          // From one box to another (note, picture, shape): a connection that stays attached when they move.
+          const from = attachable(api, e.targetId)
+          const to = attachable(api, m.targetId)
+          const line = make(last)
+          const node: LineNode | ConnectorNode =
+            from && to && from !== to && api.nodeTypes.connector
+              ? { id: line.id, kind: 'connector', layerId: line.layerId, x: 0, y: 0, fromId: from, toId: to, arrow, strokeColor: line.strokeColor, strokeWidth: line.strokeWidth }
+              : line
           api.update((s) => addNodes(s, [node]))
           api.select([node.id])
           api.setTool('select')
