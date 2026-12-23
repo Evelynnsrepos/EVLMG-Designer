@@ -24,7 +24,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { dragHasFiles, importAssetsFromDataTransfer, pickAndImportAssets, resolveAssetPath, useAssetUrls, type ImportedAsset } from '@/core/assets'
 import { getFs } from '@/core/fs'
 import { ENTITY_TYPES, newId, type EntityType, type Id } from '@/core/model'
@@ -582,6 +582,8 @@ const BULK = {
   title: 'Add many assets',
   fromEntities: 'From the project',
   fromChecklist: 'From a checklist',
+  cards: 'Cards',
+  loading: 'Loading…',
   kind: 'Kind of asset',
   all: 'Select all',
   none: 'Select none',
@@ -596,13 +598,28 @@ const BULK = {
 function BulkAdd({ pool, onClose, onAdd }: { pool: AssetPool; onClose: () => void; onAdd: (entries: AssetEntry[]) => void }) {
   const entities = useProjectStore((s) => s.entities)
   const [mode, setMode] = useState<'entities' | 'checklist'>('entities')
-  const [type, setType] = useState<EntityType>('item')
+  const [type, setType] = useState<EntityType | 'cards'>('item')
+  const root = useProjectStore((s) => s.root)
+  const documents = useProjectStore((s) => s.meta?.documents)
+  // Card games: one asset per card of every Card Designer deck (loaded when the Cards tab opens).
+  const [cards, setCards] = useState<{ id: Id; name: string }[] | null>(null)
+  useEffect(() => {
+    if (type !== 'cards' || !root || !documents) return
+    let live = true
+    void import('../card-designer/projectCards').then(({ loadProjectCards }) =>
+      loadProjectCards(root, documents).then(({ cards: list }) => live && setCards(list.map((c) => ({ id: c.card.id, name: `${c.name} (${c.deck})` })))),
+    )
+    return () => void (live = false)
+  }, [type, root, documents])
   const [kind, setKind] = useState<AssetKind>('Icon')
   // A checklist mixes kinds ("Forest music", "Sword icon"), so by default each line gets its own guess.
   const [listKind, setListKind] = useState<AssetKind | ''>('')
   const [text, setText] = useState('')
-  const tracked = trackedIds(pool, type, kind)
-  const candidates = (entities[type] as { id: Id; name: string }[]).filter((e) => !tracked.has(e.id))
+  // Cards are not project entries, so they are matched by name (the asset keeps no link).
+  const taken = new Set(pool.entries.filter((e) => e.kind === kind).map((e) => e.name))
+  const tracked = type === 'cards' ? new Set<Id>() : trackedIds(pool, type, kind)
+  const all = type === 'cards' ? (cards ?? []) : (entities[type] as { id: Id; name: string }[])
+  const candidates = all.filter((e) => (type === 'cards' ? !taken.has(e.name) : !tracked.has(e.id)))
   const [picked, setPicked] = useState<Set<Id> | null>(null)
   const chosen = picked ?? new Set(candidates.map((c) => c.id))
   const lines = parseChecklist(text)
@@ -618,7 +635,7 @@ function BulkAdd({ pool, onClose, onAdd }: { pool: AssetPool; onClose: () => voi
   const submit = () =>
     onAdd(
       mode === 'entities'
-        ? candidates.filter((c) => chosen.has(c.id)).map((c) => newEntry(c.name, kind, { type, id: c.id }))
+        ? candidates.filter((c) => chosen.has(c.id)).map((c) => (type === 'cards' ? newEntry(c.name, kind) : newEntry(c.name, kind, { type, id: c.id })))
         : lines.map((l) => newEntry(l, listKind || guessKind(l))),
     )
 
@@ -673,11 +690,23 @@ function BulkAdd({ pool, onClose, onAdd }: { pool: AssetPool; onClose: () => voi
                   {ENTITY_LABEL[t]}
                 </button>
               ))}
+              <button
+                className={`btn btn-ghost${type === 'cards' ? ' is-active' : ''}`}
+                onClick={() => {
+                  setType('cards')
+                  setPicked(null)
+                  if (kind === 'Icon') setKind('2D art')
+                }}
+              >
+                {BULK.cards}
+              </button>
             </div>
-            {entities[type].length === 0 ? (
-              <p className="muted">{BULK.noEntities(ENTITY_LABEL[type])}</p>
+            {type === 'cards' && !cards ? (
+              <p className="muted">{BULK.loading}</p>
+            ) : all.length === 0 ? (
+              <p className="muted">{BULK.noEntities(type === 'cards' ? BULK.cards : ENTITY_LABEL[type])}</p>
             ) : candidates.length === 0 ? (
-              <p className="muted">{BULK.allTracked(ENTITY_LABEL[type], kind)}</p>
+              <p className="muted">{BULK.allTracked(type === 'cards' ? BULK.cards : ENTITY_LABEL[type], kind)}</p>
             ) : (
               <>
                 <div className="pool-tabs">

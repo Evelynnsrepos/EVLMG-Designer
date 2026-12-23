@@ -1,9 +1,9 @@
 import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, BringToFront, Copy, Eye, EyeOff, FileDown, ImagePlus, Lock, MonitorPlay, Play, Plus, SendToBack, Shapes, Sparkles, Trash2, Type, Unlock } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { assetUrl, importAssetsFromDataTransfer, pickAndImportAssets } from '@/core/assets'
+import { assetUrl, importAssetFromBlob, importAssetsFromDataTransfer, pickAndImportAssets } from '@/core/assets'
 import { newId, type Entity, type EntityType } from '@/core/model'
-import type { PanelProps } from '@/core/registry'
-import { useDocument, useIntentHandler, useProjectStore, useUndoRedoKeys } from '@/core/state'
+import { getManifest, type PanelProps } from '@/core/registry'
+import { loadDocumentNow, useDocument, useIntentHandler, useProjectStore, useUndoRedoKeys } from '@/core/state'
 import { safeFileName, saveBinaryFile } from '@/core/export'
 import { PresetHeader } from '@/shared/calculators'
 import { ENTITY_LABELS } from '@/shared/categories'
@@ -180,7 +180,39 @@ export default function View({ documentId, active }: PanelProps) {
 
   if (!data) return null
 
-  const fromProject = () => {
+  /** Pictures from the project's own work: a few cards per deck, the first storyboard picture, and what's in it. */
+  const fromWork = async (): Promise<Slide[]> => {
+    const docs = project?.documents ?? []
+    const out: Slide[] = []
+    if (root && docs.some((x) => x.type === 'card-designer')) {
+      const { loadProjectCards, cardsPicture } = await import('../card-designer/projectCards')
+      const { decks } = await loadProjectCards(root, docs)
+      for (const { ref, doc } of decks.slice(0, 3)) {
+        const blob = await cardsPicture(root, doc).catch(() => null)
+        const asset = blob && (await importAssetFromBlob(root, blob, 'image', 'cards.png'))
+        if (asset) out.push(newSlide('image', { title: ref.title, text: `${doc.cards.length} card${doc.cards.length === 1 ? '' : 's'}`, image: asset.path }))
+      }
+    }
+    const board = docs.find((x) => x.type === 'storyboard')
+    if (root && board) {
+      const sb = await loadDocumentNow<{ frames?: { image?: string; sketchId?: string; note?: string }[] } | null>(root, 'storyboard', board.id, () => null).catch(() => null)
+      let image = sb?.frames?.find((f) => f.image)?.image
+      const sketchId = !image && sb?.frames?.find((f) => f.sketchId)?.sketchId
+      if (sketchId) image = (await loadDocumentNow<{ sticker?: string | null } | null>(root, 'sketch', sketchId, () => null).catch(() => null))?.sticker ?? undefined
+      if (image) out.push(newSlide('image', { title: board.title, text: `${sb?.frames?.length ?? 0} panels`, image }))
+    }
+    // What has been made so far, tool by tool (rules documents, maps, boards…).
+    const made = new Map<string, string[]>()
+    for (const x of docs) {
+      const name = getManifest(x.type)?.name
+      if (name && x.type !== 'pitch') made.set(name, [...(made.get(name) ?? []), x.title])
+    }
+    if (made.size) out.push(newSlide('text', { title: 'What is in the project', text: [...made].map(([tool, titles]) => `• ${tool}: ${titles.slice(0, 4).join(', ')}${titles.length > 4 ? ` +${titles.length - 4}` : ''}`).join('\n') }))
+    return out
+  }
+
+  const fromProject = async () => {
+    const work = await fromWork()
     const chars = (entities.character as Entity[]).filter((e) => e.image).slice(0, 6)
     const items = (entities.item as Entity[]).slice(0, 6)
     const deck: Slide[] = [
@@ -190,6 +222,7 @@ export default function View({ documentId, active }: PanelProps) {
       ...(vision.pillars?.some((p) => p.title) ? [newSlide('pillars', { title: 'Design pillars' })] : []),
       ...(chars.length ? [newSlide('entities', { title: 'Characters', entityType: 'character', entityIds: chars.map((c) => c.id) })] : []),
       ...(items.length ? [newSlide('entities', { title: 'Items', entityType: 'item', entityIds: items.map((c) => c.id) })] : []),
+      ...work,
       newSlide('title', { title: 'Thank you', text: '' }),
     ]
     set((list) => [...list, ...deck])
@@ -288,7 +321,7 @@ export default function View({ documentId, active }: PanelProps) {
             ))}
           </select>
         </label>
-        <button className="btn btn-ghost" onClick={fromProject} title="Title, vision, selling points, pillars, characters and items from your project">
+        <button className="btn btn-ghost" onClick={() => void fromProject()} title="Title, vision, selling points, pillars, characters, items, cards, storyboard and the project's documents">
           <Sparkles size={14} /> Build from project
         </button>
         <span className="pi-sep" />
@@ -322,7 +355,7 @@ export default function View({ documentId, active }: PanelProps) {
       </div>
       <div className="pi-body">
         <div className="pi-list">
-          {slides.length === 0 && <p className="muted">No slides yet. Add a slide, or Build from project fills a deck from your vision, pillars, characters and items.</p>}
+          {slides.length === 0 && <p className="muted">No slides yet. Add one, or try Build from project.</p>}
           {slides.map((x, i) => (
             <button
               key={x.id}
