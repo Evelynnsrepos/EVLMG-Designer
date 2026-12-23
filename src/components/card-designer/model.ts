@@ -140,7 +140,8 @@ export { CARD_SIZES } from '@/shared/print'
 export const DEFAULT_FONT = 'Lexend Deca'
 
 /** A ready-to-edit poker card: background, art, frame and text layers wired to colour slots and fields. */
-export function createCardDoc(): CardDoc {
+/** `gameName` goes on the card back (the project's name). */
+export function createCardDoc(gameName = 'My Game'): CardDoc {
   const w = 63 * MM
   const h = 88 * MM
   const b = 3 * MM
@@ -183,7 +184,7 @@ export function createCardDoc(): CardDoc {
   back.nodes = [
     { id: newId(), kind: 'rect', layerId: backBg, x: -b, y: -b, width: w + 2 * b, height: h + 2 * b, fillColor: frame.color, fillSlotId: frame.id, strokeWidth: 0, name: 'Background' },
     { id: newId(), kind: 'rect', layerId: backBg, x: 45, y: 45, width: w - 90, height: h - 90, strokeColor: accent.color, strokeSlotId: accent.id, strokeWidth: 6, cornerRadius: 16, name: 'Border' },
-    t(backText, 60, h / 2 - 40, w - 120, 80, 'My Game', 56, { align: 'center', fontFamily: 'Cinzel Decorative', bold: true, textSlotId: accent.id }),
+    t(backText, 60, h / 2 - 40, w - 120, 80, gameName.trim() || 'My Game', 56, { align: 'center', fontFamily: 'Cinzel Decorative', bold: true, textSlotId: accent.id }),
   ]
 
   const cards: Card[] = [
