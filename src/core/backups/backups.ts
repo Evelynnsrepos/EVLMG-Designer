@@ -17,7 +17,7 @@ export const DAILY_DAYS = 7
 export const WEEKLY_WEEKS = 4
 const DAY_MS = 24 * 60 * 60 * 1000
 
-export type BackupReason = 'open' | 'autosave' | 'close' | 'before-restore' | 'before-git'
+export type BackupReason = 'open' | 'autosave' | 'close' | 'before-restore' | 'before-git' | 'manual'
 
 export interface BackupInfo {
   /** File name inside `.backups/`; pass to restoreBackup. */

@@ -16,7 +16,7 @@ import { PresetsSection } from './PresetsSection'
 import { DrawingSection } from './DrawingSection'
 import { setSteady, useSteady, type Steady } from '../steadyPen'
 import { UpdatesSection } from '../updates/UpdatesSection'
-import { setContrast, setGlass, setUiScale, UI_SCALES, useContrast, useGlass, useUiScale, type Glass } from '../theme'
+import { setContrast, setGlass, setUiScale, toggleTheme, UI_SCALES, useContrast, useGlass, useTheme, useUiScale, type Glass } from '../theme'
 
 const UI_EN = {
   title: 'Settings',
@@ -53,6 +53,8 @@ const UI_EN = {
   sizeHint: 'Makes every menu, button and text bigger or smaller. Canvas tools keep their own zoom on top. Ctrl+0 in a canvas still fits the picture.',
   reset: 'Reset',
   contrast: 'Strong contrast',
+  themeTitle: 'Light or dark',
+  themeLevels: { dark: 'Dark', light: 'Light' } as Record<'dark' | 'light', string>,
   contrastOn: 'Plain, solid colours with darker text, clear lines and thick focus rings (turns the glass look off)',
   steady: 'Shaky hand help',
   steadyLevels: {
@@ -121,6 +123,9 @@ const UI_DE: Partial<typeof UI_EN> = {
   sizeHint: 'Macht alle Menüs, Knöpfe und Texte größer oder kleiner. Zeichenwerkzeuge behalten ihren eigenen Zoom obendrauf. Strg+0 auf einer Leinwand passt das Bild weiterhin ein.',
   reset: 'Zurücksetzen',
   contrast: 'Starker Kontrast',
+  // New, needs review:
+  themeTitle: 'Hell oder dunkel',
+  themeLevels: { dark: 'Dunkel', light: 'Hell' },
   contrastOn: 'Einfache, einfarbige Farben mit dunklerem Text, klaren Linien und dicken Fokusrahmen (schaltet den Glas-Look aus)',
   steady: 'Hilfe für zittrige Hände',
   steadyLevels: {
@@ -404,6 +409,7 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
 function GlassSection() {
   const glass = useGlass()
   const contrast = useContrast()
+  const theme = useTheme()
   const scale = useUiScale()
   const steady = useSteady()
   return (
@@ -421,6 +427,15 @@ function GlassSection() {
         )}
       </label>
       <p className="muted settings-hint">{UI.sizeHint}</p>
+    </section>
+    <section data-section="theme">
+      <h3>{UI.themeTitle}</h3>
+      {(['dark', 'light'] as const).map((t) => (
+        <label key={t} className="settings-check">
+          <input type="radio" name="theme" checked={theme === t} onChange={() => theme !== t && toggleTheme()} />
+          {UI.themeLevels[t]}
+        </label>
+      ))}
     </section>
     <section data-section="contrast">
       <h3>{UI.contrast}</h3>
