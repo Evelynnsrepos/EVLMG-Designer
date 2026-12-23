@@ -1,4 +1,4 @@
-import { isShortcut } from '@/core/shortcuts'
+import { isShortcut, keysOf } from '@/core/shortcuts'
 import { Search } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { allManifests, getManifest } from '@/core/registry'
@@ -12,6 +12,9 @@ import { openDesignBook } from '../designBook/open'
 import { useEngineExport } from '../engineExport/open'
 import { openToolMap } from '../toolMap/open'
 import { shownTool } from './optionalTools'
+import { askSidebar } from './sidebarAsk'
+import { toggleTheme } from '../theme'
+import { isTauri } from '@/core/fs'
 import { backToProjects, newDocument, openComponent, replaceWithComponent } from './actions'
 
 /**
@@ -60,7 +63,15 @@ function Palette({ onClose }: { onClose(): void }) {
     }
     const cmd = (id: string, label: string, run: () => void) => out.push({ kind: 'cmd', id, label, hint: 'Command', run })
     cmd('settings', 'Settings', openSettings)
-    cmd('rarities', 'Rarities', openRarities)
+    cmd('add-tool', 'Add tool to this project', () => setTimeout(() => askSidebar('add')))
+    cmd('theme', 'Switch light / dark theme', toggleTheme)
+    cmd('look', 'Project look (accent color, background, wallpaper)', () => askSidebar('look'))
+    cmd('share', 'Work together (invite people, join)', () => askSidebar('share'))
+    if (isTauri()) cmd('git', 'Git sync', () => askSidebar('git'))
+    cmd('backups', 'Backups (back up now, restore)', () => askSidebar('backups'))
+    cmd('undo', 'Undo in the active tool', () => setTimeout(() => sendKeys('app.undo')))
+    cmd('redo', 'Redo in the active tool', () => setTimeout(() => sendKeys('app.redo')))
+    cmd('rarities', 'Rarities (colors and names for item quality)', openRarities)
     cmd('book', 'Design Book (export as web page or PDF)', openDesignBook)
     cmd('engine', 'Export to a game engine (Godot, Unity, Unreal, JSON)', () => useEngineExport.setState({ open: true }))
     cmd('help', 'Help and user guide', () => useHelp.getState().openGuide())
@@ -129,4 +140,14 @@ function Palette({ onClose }: { onClose(): void }) {
       </div>
     </div>
   )
+}
+
+/** Press a shortcut's first key combo for the tool that has the focus (undo and redo live in each tool). */
+function sendKeys(id: string) {
+  const combo = keysOf(id)[0]
+  if (!combo) return
+  const parts = combo.split('+')
+  const key = parts[parts.length - 1]
+  const has = (m: string) => parts.slice(0, -1).some((p) => p.toLowerCase() === m)
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: key.length === 1 ? key.toLowerCase() : key, ctrlKey: has('ctrl'), metaKey: has('meta') || has('cmd'), shiftKey: has('shift'), altKey: has('alt'), bubbles: true }))
 }

@@ -6,6 +6,7 @@ import { projectPaths, readDocument, writeDocument } from '../project'
 import { flush, IDLE_SAVE_MS, scheduleSave } from './autosave'
 import { collabNames, documentBinding } from './collabBinding'
 import { History } from './history'
+import { continuesTyping } from './typingGroup'
 import { packHistory, SAVED_HISTORY, unpackHistory } from './savedHistory'
 import { useProjectStore } from './projectStore'
 
@@ -170,7 +171,9 @@ export function updateDocument<T>(
   const collab = documentBinding(root, type)
   if (collab) collab.write(collabNames.document(type, id), current, next, options)
   else if (options?.undoable !== false) {
-    historyFor(key).record(current)
+    const h = historyFor(key)
+    // Typing goes into one undo step per word, not one per letter.
+    if (!(continuesTyping(key) && h.canUndo && !h.canRedo)) h.record(current)
     saveHistorySoon(root, type, id)
   }
   setDoc(root, type, id, next)

@@ -83,7 +83,7 @@ function HelpDialog() {
           <li>Click Report an issue below and sign in to GitHub (a free account).</li>
           <li>Give it a short title, like "Map Creator: cities vanish after undo".</li>
           <li>Describe what you did, what happened and what you expected. Add screenshots if you can.</li>
-          <li>Mention your app version (in the window title) and your system (Windows, Mac or Linux).</li>
+          <li>Mention your app version (next to the app name on the start screen) and your system (Windows, Mac or Linux).</li>
         </ol>
         <div className="help-report-actions">
           <button className="btn btn-primary" onClick={() => void openExternalUrl(`${REPO_URL}/issues/new`)}>
@@ -237,9 +237,8 @@ function Tour() {
 
   useLayoutEffect(() => {
     const measure = () => {
-      const el = current.target ? document.querySelector(`[data-tour="${current.target}"]`) : null
-      const r = el?.getBoundingClientRect() ?? null
-      setRect(r && r.width > 0 ? r : null)
+      const rects = (current.target ?? '').split(' ').filter(Boolean).map((t) => document.querySelector(`[data-tour="${t}"]`)?.getBoundingClientRect())
+      setRect(rects.find((r) => r && r.width > 0 && r.height > 0) ?? null)
     }
     measure()
     window.addEventListener('resize', measure)

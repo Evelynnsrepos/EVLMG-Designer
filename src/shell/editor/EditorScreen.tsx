@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useAppStore } from '@/core/state'
 import { isShortcut } from '@/core/shortcuts'
-import { maybeStartTour } from '../help/help'
+import { maybeStartTour, useHelp } from '../help/help'
 import { Workspace } from '../workspace/Workspace'
 import { openInitialLayout } from './actions'
 import { CommandPalette } from './CommandPalette'
@@ -87,10 +87,12 @@ function EscHint() {
     escHintListeners.add(hide)
     return () => void escHintListeners.delete(hide)
   }, [])
-  if (!shown) return null
+  // The tour explains Esc itself, so the tip waits until it is over.
+  const touring = useHelp((s) => s.tour !== null)
+  if (!shown || touring) return null
   return (
     <div className="esc-hint" role="note">
-      <kbd>Esc</kbd> (or the Arrange button next to Projects) rearranges and closes tools: drag them around, swap them with the arrows or close them with the X. Esc again to go back.
+      Tip: press <kbd>Esc</kbd> (or the Arrange button next to Projects) to rearrange and close tools: drag them around, swap them with the arrows or close them with the X. Esc again to go back.
       <button className="icon-btn" aria-label="Got it" title="Got it" onClick={dismissEscHint}>
         ✕
       </button>
