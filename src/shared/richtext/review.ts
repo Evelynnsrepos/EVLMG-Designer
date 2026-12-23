@@ -385,21 +385,30 @@ export interface Change {
 
 export function listChanges(doc: PMNode): Change[] {
   const out: Change[] = []
+  // Added text running on over several paragraphs (a first draft) is one change, not one per line.
+  let joined = false
   doc.descendants((node, pos) => {
-    if (node.isTextblock)
+    if (node.isTextblock) {
       removedOf(node).forEach((r) => {
         const at = pos + 1 + anchorOf(node, r)
         out.push({ kind: 'deletion', from: at, to: at, text: removedText(r, doc.type.schema), author: r.author })
+        joined = false
       })
+      if (node.content.size === 0) return
+    }
     if (!node.isInline) return
     const m = node.marks.find((x) => x.type.name === 'insertion')
-    if (!m) return
+    if (!m) return void (joined = false)
     const last = out[out.length - 1]
     const text = node.isText ? node.text! : ' '
-    if (last && last.kind === 'insertion' && last.to === pos && last.author === m.attrs.author) {
+    if (last && last.kind === 'insertion' && last.to !== pos && joined && last.author === m.attrs.author) {
+      last.to = pos + node.nodeSize
+      last.text += '\n' + text
+    } else if (last && last.kind === 'insertion' && last.to === pos && last.author === m.attrs.author) {
       last.to = pos + node.nodeSize
       last.text += text
     } else out.push({ kind: 'insertion', from: pos, to: pos + node.nodeSize, text, author: m.attrs.author })
+    joined = true
   })
   return out.sort((a, b) => a.from - b.from)
 }
